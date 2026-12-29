@@ -6,21 +6,21 @@
 
 export class MissingRequiredInputError extends Error {
   constructor(fieldName: string) {
-    super(`Required input '${fieldName}' was not provided. No silent defaults permitted.`);
+    super(`Required input '${fieldName}' is missing.`);
     this.name = 'MissingRequiredInputError';
   }
 }
 
 export class UnverifiedTableValueError extends Error {
   constructor(tableRef: string, lookup: string, guidance: string) {
-    super(`[VERIFY] ${tableRef} entry for ${lookup} is not in the verified dataset. ${guidance}`);
+    super(`${tableRef} has no value here for ${lookup}. ${guidance}`);
     this.name = 'UnverifiedTableValueError';
   }
 }
 
 export class OutOfTableRangeError extends Error {
   constructor(tableRef: string, detail: string) {
-    super(`${tableRef}: value falls outside the tabulated range (${detail}). NEC prohibits silent extrapolation — obtain manufacturer data or use the Neher-McGrath / engineering-supervision exception where applicable, and record it as an explicit assumption.`);
+    super(`${tableRef}: outside the table (${detail}). Use manufacturer data or an engineered calculation instead.`);
     this.name = 'OutOfTableRangeError';
   }
 }

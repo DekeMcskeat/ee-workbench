@@ -1,7 +1,7 @@
 /**
  * IndexedDB (via Dexie) database definition, shared by projectStore.ts and
  * nodeStore.ts. Replaces the earlier localStorage-backed v1 implementation
- * (see README "Known gaps") now that real multi-session project data needs
+ * now that real multi-session project data needs
  * a persistence backend that isn't capped by localStorage's ~5MB synchronous
  * string storage.
  *

@@ -149,7 +149,7 @@ export function resolveMotorLra(input: LraResolutionInput): LraResolution {
       source: 'design_letter_rule_of_thumb',
       assumption: {
         kind: 'engineering_judgment',
-        text: `No nameplate LRA or NEMA code letter provided. Estimated via engineering rule of thumb for NEMA Design ${input.nemaDesignLetter} (LRA ~= ${band.min}-${band.max}x FLC; NOT an NEC-tabulated value). Used multiplier ${multiplier}${input.designLetterMultiplierOverride === undefined ? ' (midpoint of range)' : ' (user-supplied, within/near the published range)'}: LRA = ${multiplier} x ${input.flc}A FLC = ${lra.toFixed(1)}A. This is a screening estimate — obtain nameplate or manufacturer LRA before a final protective-device or dip study.`,
+        text: `No nameplate LRA or NEMA code letter provided. Estimated via engineering rule of thumb for NEMA Design ${input.nemaDesignLetter} (LRA ~= ${band.min}-${band.max}x FLC; NOT an NEC-tabulated value). Used multiplier ${multiplier}${input.designLetterMultiplierOverride === undefined ? ' (midpoint of range)' : ' (user-supplied, within/near the published range)'}: LRA = ${multiplier} x ${input.flc}A FLC = ${lra.toFixed(1)}A. This is an estimate. Get the nameplate LRA before finalizing.`,
       },
     };
   }

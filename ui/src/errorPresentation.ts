@@ -33,23 +33,23 @@ export function presentError(error: unknown): PresentedError {
     return { kind: 'input', heading: 'Missing or invalid input', detail: error.message };
   }
   if (error instanceof UnverifiedTableValueError) {
-    return { kind: 'coverage', heading: "This app doesn't have that value verified yet", detail: error.message };
+    return { kind: 'coverage', heading: "That value isn't in the app", detail: error.message };
   }
   if (error instanceof OutOfTableRangeError) {
-    return { kind: 'coverage', heading: 'Outside the tabulated range', detail: error.message };
+    return { kind: 'coverage', heading: 'Outside the NEC table', detail: error.message };
   }
   if (error instanceof NoFieldMeasurementError) {
-    return { kind: 'unverified', heading: 'Not yet verified', detail: error.message };
+    return { kind: 'unverified', heading: 'No measurement yet', detail: error.message.replace('[NOT YET VERIFIED] ', '') };
   }
   if (error instanceof Error) {
-    return { kind: 'domain', heading: "That combination isn't valid", detail: error.message };
+    return { kind: 'domain', heading: "Those values don't work together", detail: error.message };
   }
-  return { kind: 'unknown', heading: 'Something went wrong', detail: 'Unable to calculate.' };
+  return { kind: 'unknown', heading: 'Something went wrong', detail: 'The calculation failed.' };
 }
 
 /** Formats a number for display, never emitting the literal strings "NaN" or "Infinity". */
 export function fmt(n: number, decimals = 2): string {
-  return Number.isFinite(n) ? n.toFixed(decimals) : '—';
+  return Number.isFinite(n) ? n.toFixed(decimals) : 'n/a';
 }
 
 /**

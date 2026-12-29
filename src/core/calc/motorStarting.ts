@@ -115,7 +115,7 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
   const zSource = vLN / isc;
   assumptions.push({
     kind: 'engineering_judgment',
-    text: 'Upstream source X/R ratio not provided; source impedance treated as purely reactive (scalar magnitude combined with cable impedance by magnitude, not full phasor sum). This is a screening-level simplification — a detailed motor-starting study should use phasor (R+jX) addition with a measured or utility-supplied X/R.',
+    text: 'No source X/R ratio was given, so the source is treated as all reactance. A detailed starting study should use the real X/R from the utility.',
   });
   trace.push({
     step: 'Source impedance from available fault current',
@@ -190,7 +190,7 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
   if (terminalDipPct > 15) {
     warnings.push({
       level: 'warning',
-      message: `Motor terminal starting dip (${terminalDipPct.toFixed(2)}%) exceeds the common NEMA MG 1 15% starting-dip guideline. This is a design recommendation, not a code violation — verify against equipment-specific tolerance.`,
+      message: `Motor terminal starting dip (${terminalDipPct.toFixed(2)}%) is over the usual 15% guideline. This is not a code rule. Check what the equipment can tolerate.`,
     });
   }
   if (busVoltageDipPct > 10) {
@@ -201,7 +201,7 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
   }
   warnings.push({
     level: 'info',
-    message: 'This is a simplified single-impedance-divider screening calculation (magnitude addition, not full phasor analysis) intended for early design screening — not a substitute for a full motor-starting/transient stability study.',
+    message: 'This is a quick check for early design. It does not replace a full motor-starting study.',
   });
 
   return {

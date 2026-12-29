@@ -33,7 +33,7 @@ export function calcPfCorrection(input: PfCorrectionInput): CalcResult<PfCorrect
     substitution: `${kw} × (tan(${(theta1 * 180 / Math.PI).toFixed(2)}°) - tan(${(theta2 * 180 / Math.PI).toFixed(2)}°)) = ${kw} × (${Math.tan(theta1).toFixed(4)} - ${Math.tan(theta2).toFixed(4)})`,
     resultValue: kvar,
     resultUnit: 'kVAR',
-    codeRefs: [{ standard: 'NEC', edition: '2026', section: 'Article 460', note: 'Governs capacitor equipment generally — the kVAR sizing formula itself is standard power-engineering trigonometry, not an NEC-tabulated value.' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', section: 'Article 460', note: 'Covers capacitor equipment. The kVAR formula itself is not from the NEC.' }],
   });
 
   let resonantHarmonicOrder: number | undefined;
@@ -53,7 +53,7 @@ export function calcPfCorrection(input: PfCorrectionInput): CalcResult<PfCorrect
         nearProblemHarmonic = problemOrder;
         warnings.push({
           level: 'warning',
-          message: `Computed resonant harmonic order (h=${resonantHarmonicOrder.toFixed(2)}) is within 0.5 of the ${problemOrder}th harmonic — a common order in 6-pulse VFD/nonlinear-load systems. Consider a detuned reactor or resizing the bank.`,
+          message: `Computed resonant harmonic order (h=${resonantHarmonicOrder.toFixed(2)}) is within 0.5 of the ${problemOrder}th harmonic, which VFDs commonly produce. Consider a detuned reactor or a different bank size.`,
         });
       }
     }
@@ -61,7 +61,7 @@ export function calcPfCorrection(input: PfCorrectionInput): CalcResult<PfCorrect
 
   assumptions.push({
     kind: 'engineering_judgment',
-    text: 'Capacitor voltage rise and NEC Article 460 disconnect/OCPD sizing are not computed in this v1 module pass — apply 460.8 (conductors) and 460.10(3) (disconnect), each at least 135% of rated capacitor current, manually until built.',
+    text: 'Not calculated here: voltage rise, conductors (460.8) and the disconnect (460.10(3)). Conductors and disconnect must each be at least 135% of rated capacitor current.',
   });
 
   return {

@@ -3,8 +3,9 @@
  * FieldView.tsx (Field verification) — pulled out of App.tsx so the two
  * views can both use them without a circular import between the two files.
  */
-import { AlertTriangle, Info, OctagonAlert, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Info, OctagonAlert, X } from 'lucide-react';
 import type { CalcResult, CalcWarning, Assumption, CodeReference } from '../../src/core/domain/trace';
+import { formulaParts, stepValue } from '../../src/core/report/formula';
 import type { PresentedError } from './errorPresentation';
 
 /** Same "STANDARD EDITION TABLE/SECTION" shape as report/pdf.ts's formatCodeRef and report/csv.ts's inline equivalent, so a code reference reads identically on-screen and in an export. */
@@ -29,10 +30,10 @@ export function downloadBlob(filename: string, blob: Blob) {
 }
 
 export const ERROR_KIND_STYLE: Record<PresentedError['kind'], { icon: typeof AlertTriangle; note: string }> = {
-  input: { icon: Info, note: 'Fix the field above and this will calculate automatically.' },
-  coverage: { icon: OctagonAlert, note: "This isn't something you did wrong — this build hasn't verified that table entry yet." },
-  domain: { icon: AlertTriangle, note: 'The inputs are individually valid but this combination trips a rule this tool enforces.' },
-  unverified: { icon: Info, note: 'Record a field measurement below to compare it against the design calculation.' },
+  input: { icon: Info, note: 'Fix that field and the result will update.' },
+  coverage: { icon: OctagonAlert, note: "Your input is fine. The app just doesn't have this value." },
+  domain: { icon: AlertTriangle, note: 'Each value is fine alone, but not in this combination.' },
+  unverified: { icon: Info, note: 'Record a measurement to compare it with the design.' },
   unknown: { icon: AlertTriangle, note: '' },
 };
 
@@ -54,17 +55,15 @@ export const WARNING_STYLE: Record<CalcWarning['level'], { className: string; ic
 
 export function AuditModal({ result, onClose }: { result: CalcResult<unknown>; onClose: () => void }) {
   return <div className="modal-backdrop" onMouseDown={onClose}><section className="audit-modal" onMouseDown={e => e.stopPropagation()}>
-    <div className="modal-head"><div><p className="eyebrow">AUDIT TRAIL</p><h2>Calculation evidence</h2></div><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19}/></button></div>
-    <div className="audit-meta"><span>Engine {result.engineVersion}</span><span>NEC 2026 references</span><span>Local calculation</span></div>
-    <ol className="trace-list">{result.trace.map((step, i) => <li key={i}><span>{i + 1}</span><div>
+    <div className="modal-head"><h2>Calculation</h2><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19}/></button></div>
+    <p className="audit-meta">NEC 2026, version {result.engineVersion}</p>
+    <ol className="trace-list">{result.trace.map((step, i) => <li key={i}>
       <b>{step.step}</b>
-      {step.formulaLatex && <code className="trace-formula">{step.formulaLatex}</code>}
-      {step.substitution && <code>{step.substitution}</code>}
-      <p>{step.resultValue} {step.resultUnit}</p>
-      {step.codeRefs && step.codeRefs.length > 0 && <div className="code-ref-pills">
-        {step.codeRefs.map((r, j) => <span key={j} className="code-ref-pill" title={r.note}>{formatCodeRef(r)}</span>)}
-      </div>}
-    </div></li>)}</ol>
+      {step.formulaLatex && <div className="trace-formula">{formulaParts(step.formulaLatex).map((p, j) => p.sub ? <sub key={j}>{p.text}</sub> : p.text)}</div>}
+      {step.substitution && <div className="trace-sub">{step.substitution}</div>}
+      <p>{stepValue(step.resultValue)} {step.resultUnit}</p>
+      {step.codeRefs && step.codeRefs.length > 0 && <div className="trace-ref">{step.codeRefs.map(formatCodeRef).join('; ')}</div>}
+    </li>)}</ol>
     {(['violation', 'warning', 'info'] as const).map(level => {
       const items = result.warnings.filter(w => w.level === level);
       if (items.length === 0) return null;
@@ -73,9 +72,8 @@ export function AuditModal({ result, onClose }: { result: CalcResult<unknown>; o
         {items.map((w, i) => <p key={i}><style.icon size={15}/>{w.message}</p>)}
       </div>;
     })}
-    {result.assumptions.length > 0 && <div className="callout callout-assumption"><span className="callout-heading">Assumptions logged</span>
-      {(result.assumptions as Assumption[]).map((a, i) => <p key={i}><Sparkles size={15}/>{a.text}</p>)}
+    {result.assumptions.length > 0 && <div className="callout callout-assumption"><span className="callout-heading">Assumptions</span>
+      {(result.assumptions as Assumption[]).map((a, i) => <p key={i}>{a.text}</p>)}
     </div>}
-    <button className="calculate wide" onClick={onClose}>Done</button>
   </section></div>;
 }

@@ -54,7 +54,7 @@ export function sizeTransformer(input: TransformerSizingInput): CalcResult<Trans
 
   assumptions.push({
     kind: 'infinite_bus',
-    text: 'Secondary available fault current assumes an infinite (zero-impedance) primary source. Actual available fault current will be lower when primary utility/source impedance is included — request utility fault duty data to refine.',
+    text: 'Secondary available fault current assumes an infinite (zero-impedance) primary source. The real value will be lower. Ask the utility for its fault data to refine it.',
   });
 
   warnings.push({
@@ -141,7 +141,7 @@ export function calcDownstreamScc(input: DownstreamSccInput): CalcResult<Downstr
 
   assumptions.push({
     kind: 'other',
-    text: `Conductor constant C = ${input.conductorConstantC} used per the point-to-point method (three-phase fault, f = 1.732 x L x I / (C x n x E_L-L), Eaton/Bussmann). C itself varies by conductor size/material/conduit and was supplied directly by the caller from a verified point-to-point C-value reference table — this app does not embed that table (it is proprietary reference data, not NEC text), so re-verify the specific C value used against your reference before relying on this result for anything real.`,
+    text: `Conductor constant C = ${input.conductorConstantC} used per the point-to-point method (three-phase fault, f = 1.732 x L x I / (C x n x E_L-L), Eaton/Bussmann). C depends on wire size, material and conduit. It was entered by hand, so check it against your table.`,
   });
 
   let downstreamIscWithMotorContribution: number | undefined;
@@ -149,7 +149,7 @@ export function calcDownstreamScc(input: DownstreamSccInput): CalcResult<Downstr
     downstreamIscWithMotorContribution = downstreamIsc + 4 * input.includeMotorContribution.totalMotorFla;
     assumptions.push({
       kind: 'engineering_judgment',
-      text: 'Motor contribution estimated as 4× total motor FLA at this bus. This is a common engineering approximation, NOT a direct NEC 430.24 mandate — 430.24 governs conductor sizing for multiple motors, not fault contribution. Verify against IEEE/ANSI motor contribution guidance for the specific motor population.',
+      text: 'Motor contribution estimated as 4× total motor FLA at this bus. This is a common estimate, not an NEC rule. Check it against IEEE guidance for your motors.',
     });
     trace.push({
       step: 'Downstream Isc with motor contribution',
