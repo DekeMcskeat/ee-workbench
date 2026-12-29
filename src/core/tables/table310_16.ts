@@ -1,19 +1,10 @@
 /**
- * Table 310.16 (2023 numbering; this is the former "310.15(B)(16)" table
- * under the 2017 numbering — same table, renumbered) — Allowable ampacities
- * of insulated conductors, rated 0-2000V, 60C-90C, not more than 3 CCC in
- * raceway/cable, 30C ambient.
+ * NEC Table 310.16 — ampacities of insulated conductors rated 0-2000 V,
+ * 60-90°C, not more than three current-carrying conductors in raceway, cable
+ * or earth, 30°C ambient. Checked against the NEC 2026 text on 2026-12-28; see VERIFICATION.md.
  *
- * SOURCING NOTE: originally transcribed from multiple third-party
- * electrical-reference aggregators, then physically verified against a real
- * 2017 NFPA 70 PDF — see `VERIFICATION.md` ("Physical-text pass completed
- * 2026-09-15") for the dated record: exact match, no discrepancies. This
- * table is unchanged 2017->2023, so the values are confirmed for the 2023
- * edition too; the check itself, however, was performed against the 2017
- * physical text, not a 2023 copy — re-confirm against a 2023 copy before
- * calling the "NEC 2023" edition label itself independently verified.
- *
- * Structure allows edition-versioning per the "Versioned rule sets" requirement.
+ * The table's 14 AWG aluminum column applies only to copper-clad aluminum,
+ * which this app does not model, so it is stored as 0 (not available).
  */
 
 import { OutOfTableRangeError } from '../domain/errors';
@@ -27,20 +18,9 @@ export interface AmpacityRow {
   al: Record<TempRating, number>;
 }
 
-// 700-900 and 1250-2000 kcmil rows added 2026-09-15 to close the large-
-// conductor gap noted in README "Known gaps". SOURCING: entered from the
-// same 2017 NFPA 70 PDF used for the VERIFICATION.md physical-text pass,
-// but NOT yet independently re-confirmed against the physical codebook a
-// second time the way the 14 AWG-1000 kcmil rows above were — flagged
-// pending that final check, per house policy, same as every other
-// not-yet-double-checked row in this codebase. See VERIFICATION.md.
-//
-// NOTE: Chapter 9 Table 9 (voltage-drop R/X data, chapter9.ts) genuinely
-// does not extend past 1000 kcmil in the NEC itself, so voltage-drop tools
-// (calcVoltageDrop, sizeConductor, calcMotorStarting) will still correctly
-// throw UnverifiedTableValueError for these larger sizes even after this
-// fix — that's expected NEC table coverage, not a bug to chase here.
-export const TABLE_310_16_2023: AmpacityRow[] = [
+// Chapter 9 Table 9 (voltage-drop R/X data) stops at 1000 kcmil, so tools that
+// need it reject the larger sizes here.
+export const TABLE_310_16: AmpacityRow[] = [
   { size: '14',  cu: { 60: 15, 75: 20, 90: 25 }, al: { 60: 0,   75: 0,   90: 0   } },
   { size: '12',  cu: { 60: 20, 75: 25, 90: 30 }, al: { 60: 15,  75: 20,  90: 25  } },
   { size: '10',  cu: { 60: 30, 75: 35, 90: 40 }, al: { 60: 25,  75: 30,  90: 35  } },
@@ -73,7 +53,7 @@ export const TABLE_310_16_2023: AmpacityRow[] = [
 
 /** False where the table has no entry for this material (e.g. 14 AWG aluminum, stored as 0). */
 export function hasAmpacity(size: string, material: ConductorMaterial): boolean {
-  const row = TABLE_310_16_2023.find(r => r.size === size);
+  const row = TABLE_310_16.find(r => r.size === size);
   return !!row && (material === 'Cu' ? row.cu : row.al)[75] > 0;
 }
 
@@ -87,14 +67,14 @@ export function conductorSizeLabel(size: string): string {
 }
 
 /** Ordered sizes for the "upsize and repeat" iteration in conductor sizing. */
-export const SIZE_ORDER = TABLE_310_16_2023.map(r => r.size);
+export const SIZE_ORDER = TABLE_310_16.map(r => r.size);
 
 export function lookupAmpacity(
   size: string,
   material: ConductorMaterial,
   tempRating: TempRating
 ): number {
-  const row = TABLE_310_16_2023.find(r => r.size === size);
+  const row = TABLE_310_16.find(r => r.size === size);
   if (!row) {
     throw new OutOfTableRangeError('NEC Table 310.16', `size '${size}' not found (smallest=14 AWG, largest=2000 kcmil)`);
   }

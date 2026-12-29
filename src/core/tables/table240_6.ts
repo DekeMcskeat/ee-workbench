@@ -1,19 +1,21 @@
 /**
- * NEC 240.6(A) — Standard ampere ratings for fuses and inverse-time breakers.
- * NEC 240.4(D) — Small-conductor OCPD caps (below).
- *
- * SOURCING NOTE: physically verified against a real 2017 NFPA 70 PDF — see
- * `VERIFICATION.md` ("Physical-text pass completed 2026-09-15"): exact
- * match, no discrepancies, for both 240.6(A) and 240.4(D). The check was
- * against the 2017 text, not a 2023 copy. The 2023 edition also made 10 A a
- * standard breaker rating; it is left out here, so the smallest OCPD this
- * tool selects is 15 A.
+ * NEC Table 240.6(A) — standard ampere ratings for fuses and inverse-time breakers.
+ * NEC 240.4(D) — small-conductor OCPD caps (below).
+ * Checked against the NEC 2026 text on 2026-12-28; see VERIFICATION.md.
  */
 export const STANDARD_OCPD_SIZES: number[] = [
-  15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110, 125, 150, 175,
+  10, 15, 20, 25, 30, 35, 40, 45, 50, 60, 70, 80, 90, 100, 110, 125, 150, 175,
   200, 225, 250, 300, 350, 400, 450, 500, 600, 700, 800, 1000, 1200, 1600,
   2000, 2500, 3000, 4000, 5000, 6000,
 ];
+
+/**
+ * Smallest device selected automatically. 10 A is a standard rating, but a 10 A
+ * branch circuit may not supply receptacles and is limited to the loads in
+ * 210.23(A) (210.18 Exception No. 2). This tool does not know what a circuit
+ * feeds, so it starts at 15 A, which is always permitted for the same load.
+ */
+export const MIN_SELECTED_OCPD = 15;
 
 /**
  * Largest standard OCPD permitted to protect a conductor of this ampacity:
@@ -38,7 +40,7 @@ export function maxOcpdForAmpacity(conductorAmpacity: number): number | undefine
 export function selectOcpd(
   designCurrent: number, conductorAmpacity: number, smallConductorCap?: number,
 ): { size: number; usedNextSizeUp: boolean } | undefined {
-  const size = STANDARD_OCPD_SIZES.find(s => s >= designCurrent);
+  const size = STANDARD_OCPD_SIZES.find(s => s >= Math.max(designCurrent, MIN_SELECTED_OCPD));
   const max = Math.min(maxOcpdForAmpacity(conductorAmpacity) ?? 0, smallConductorCap ?? Infinity);
   if (size === undefined || size > max) return undefined;
   return { size, usedNextSizeUp: size > conductorAmpacity };

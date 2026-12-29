@@ -3,22 +3,17 @@ import { CalcResult, CalcWarning, TraceStep, ENGINE_VERSION } from '../domain/tr
 import { lookupMotorFlc, MotorVoltage } from '../tables/table430';
 
 /**
- * NEC 2023 Table 220.42(A) — General Lighting Loads by Non-Dwelling Occupancy
- * (VA/ft²). This was Table 220.12 through the 2020 edition.
- * SOURCING NOTE: office 1.3 and warehouse 1.2, checked against secondary
- * sources and the 2020-NEC-based 2022 California Electrical Code — not yet
- * against a physical 2023 copy. Earlier versions of this file used the 2017
- * values (3.5 / 0.25) under a 2023 label. The table's own note says these
- * unit loads already include the 125% continuous-load multiplier.
+ * NEC Table 120.42(A) — general lighting loads by non-dwelling occupancy, VA/ft²
+ * (Table 220.42(A) in the 2023 edition). Checked against the NEC 2026 text on 2026-12-28; see VERIFICATION.md.
  * Only these two occupancies are populated; all others throw.
  */
-export const TABLE_220_42_A: Record<string, number> = {
+export const TABLE_120_42_A: Record<string, number> = {
   office: 1.3,
   warehouse_storage: 1.2,
 };
 
 export interface LoadCalcInput {
-  occupancy: keyof typeof TABLE_220_42_A;
+  occupancy: keyof typeof TABLE_120_42_A;
   areaFt2: number;
   receptacleYokeCount: number;
   miscVa: number;
@@ -38,10 +33,10 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
   const warnings: CalcWarning[] = [];
 
   const areaFt2 = requireDefined(input.areaFt2, 'areaFt2');
-  const vaPerFt2 = TABLE_220_42_A[input.occupancy];
+  const vaPerFt2 = TABLE_120_42_A[input.occupancy];
   if (vaPerFt2 === undefined) {
     throw new UnverifiedTableValueError(
-      'NEC Table 220.42(A)',
+      'NEC Table 120.42(A)',
       `occupancy '${input.occupancy}'`,
       'Only office, warehouse_storage are in the verified subset. Add and verify against the codebook before use.'
     );
@@ -54,25 +49,44 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
     substitution: `${areaFt2} × ${vaPerFt2}`,
     resultValue: lightingVa,
     resultUnit: 'VA',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '220.42(A)' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: '120.42(A)' }],
   });
 
-  const receptacleVa = requireDefined(input.receptacleYokeCount, 'receptacleYokeCount') * 180;
+  const yokeVa = requireDefined(input.receptacleYokeCount, 'receptacleYokeCount') * 180;
   trace.push({
     step: 'Receptacle load',
     formulaLatex: 'VA_{recept} = N_{yokes} \\times 180',
     substitution: `${input.receptacleYokeCount} × 180`,
-    resultValue: receptacleVa,
+    resultValue: yokeVa,
     resultUnit: 'VA',
-    codeRefs: [{ standard: 'NEC', edition: '2023', section: '220.14(I)' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', section: '120.14(I)' }],
   });
+
+  // 120.14(J) / 120.43: in office buildings, not less than 1 VA/ft².
+  const officeMinimumVa = input.occupancy === 'office' ? areaFt2 * 1 : 0;
+  const receptacleVa = Math.max(yokeVa, officeMinimumVa);
+  if (officeMinimumVa > yokeVa) {
+    trace.push({
+      step: 'Office receptacle minimum (1 VA/ft² governs)',
+      formulaLatex: 'VA_{recept} = \\max(N_{yokes} \\times 180,\\ A_{ft^2} \\times 1)',
+      substitution: `max(${yokeVa}, ${areaFt2} × 1)`,
+      resultValue: receptacleVa,
+      resultUnit: 'VA',
+      codeRefs: [{ standard: 'NEC', edition: '2026', section: '120.14(J) / 120.43' }],
+    });
+    warnings.push({
+      level: 'info',
+      message: `Receptacle load raised from ${yokeVa} VA to ${receptacleVa} VA: office buildings are calculated at not less than 1 VA/ft².`,
+      codeRef: { standard: 'NEC', edition: '2026', section: '120.14(J) / 120.43' },
+    });
+  }
 
   const miscVa = requireDefined(input.miscVa, 'miscVa');
   trace.push({ step: 'Miscellaneous equipment load (user-entered)', resultValue: miscVa, resultUnit: 'VA' });
 
   let motorVa = 0;
   for (const m of input.motors) {
-    const flc = lookupMotorFlc(m.hp, m.voltage);
+    const flc = lookupMotorFlc(m.hp, m.voltage, m.phase);
     const va = m.phase === 3 ? Math.sqrt(3) * m.voltage * flc : m.voltage * flc;
     motorVa += va;
     trace.push({
@@ -81,7 +95,7 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
       substitution: m.phase === 3 ? `√3 × ${m.voltage} × ${flc}` : `${m.voltage} × ${flc}`,
       resultValue: va,
       resultUnit: 'VA',
-      codeRefs: [{ standard: 'NEC', edition: '2023', table: '430.250', note: `FLC=${flc}A from table, not nameplate, per 430.6(A)(1)` }],
+      codeRefs: [{ standard: 'NEC', edition: '2026', table: '430.250', note: `FLC=${flc}A from table, not nameplate, per 430.6(A)(1)` }],
     });
   }
 
@@ -94,12 +108,15 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
     warnings,
     assumptions: [{
       kind: 'other',
-      text: 'General lighting uses the NEC 2023 Table 220.42(A) unit load, a minimum — use the actual connected lighting if it is higher. Per the table note, the unit load already includes the 125% continuous-load multiplier, so do not apply it to this lighting VA again. If your jurisdiction has adopted the 2017 NEC or earlier, its unit loads differ.',
+      text: 'General lighting uses the NEC 2026 Table 120.42(A) unit load, a minimum: use the actual connected lighting if it is higher. The 2026 unit loads do NOT include the 125% continuous-load factor. Enter lighting as a continuous load when sizing conductors and overcurrent devices (210.19(A)(1), 215.4(A)(1), 215.5). The 2023 table did include it.',
+    }, {
+      kind: 'other',
+      text: 'This is a connected load. It does not apply demand factors (120.45, 120.47) or add 25% of the largest motor (430.24), so it is not by itself a feeder or service calculation.',
     }],
     codeRefs: [
-      { standard: 'NEC', edition: '2023', table: '220.42(A)' },
-      { standard: 'NEC', edition: '2023', section: '220.14(I)' },
-      { standard: 'NEC', edition: '2023', table: '430.250' },
+      { standard: 'NEC', edition: '2026', table: '120.42(A)' },
+      { standard: 'NEC', edition: '2026', section: '120.14(I)' },
+      { standard: 'NEC', edition: '2026', table: '430.250' },
     ],
   };
 }

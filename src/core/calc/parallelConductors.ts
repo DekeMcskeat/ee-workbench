@@ -36,7 +36,7 @@ export function calcParallelConductorAmpacity(input: ParallelConductorInput): Ca
     warnings.push({
       level: 'violation',
       message: `Conductors smaller than 1/0 AWG cannot be run in parallel per 310.10(G).`,
-      codeRef: { standard: 'NEC', edition: '2023', section: '310.10(G)' },
+      codeRef: { standard: 'NEC', edition: '2026', section: '310.10(G)' },
     });
   }
 
@@ -65,7 +65,7 @@ export function calcParallelConductorAmpacity(input: ParallelConductorInput): Ca
     step: `Total ampacity, ${sets} sets, termination-limited (${input.terminationTempRating}°C)`,
     substitution: `${perSetTermination} × ${sets}`,
     resultValue: totalTerminationLimited, resultUnit: 'A',
-    codeRefs: [{ standard: 'NEC', edition: '2023', section: '110.14(C)' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', section: '110.14(C)' }],
   });
 
   const finalAmpacity = Math.min(totalConductorLimited, totalTerminationLimited);
@@ -90,8 +90,8 @@ export function calcParallelConductorAmpacity(input: ParallelConductorInput): Ca
     warnings,
     assumptions: [],
     codeRefs: [
-      { standard: 'NEC', edition: '2023', table: '310.16' },
-      { standard: 'NEC', edition: '2023', section: '310.10(G)' },
+      { standard: 'NEC', edition: '2026', table: '310.16' },
+      { standard: 'NEC', edition: '2026', section: '310.10(G)' },
     ],
   };
 }

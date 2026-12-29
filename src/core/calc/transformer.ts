@@ -49,7 +49,7 @@ export function sizeTransformer(input: TransformerSizingInput): CalcResult<Trans
     formulaLatex: 'I_{sc} = FLA_{sec} \\times 100 / \\%Z',
     substitution: `${secondaryFla.toFixed(2)} × 100 / ${pctZ}`,
     resultValue: isc, resultUnit: 'A',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '450.3(B)', note: 'Standard point-to-point method' }],
+    codeRefs: [{ standard: 'IEEE_SC_PTP', edition: 'n/a', note: 'Infinite-bus transformer fault current (not an NEC formula)' }],
   });
 
   assumptions.push({
@@ -68,7 +68,7 @@ export function sizeTransformer(input: TransformerSizingInput): CalcResult<Trans
     result: { primaryFla, secondaryFla, secondaryAvailableFaultCurrent: isc },
     warnings,
     assumptions,
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '450.3(B)' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: '450.5(B)', note: 'Governs transformer overcurrent protection, which is not sized here' }],
   };
 }
 
@@ -174,7 +174,7 @@ export function checkInterruptingRating(iscAtBus: number, deviceInterruptingRati
     return [{
       level: 'violation',
       message: `Available fault current (${iscAtBus.toFixed(0)}A) exceeds device interrupting rating (${deviceInterruptingRating.toFixed(0)}A).`,
-      codeRef: { standard: 'NEC', edition: '2023', section: '110.9' },
+      codeRef: { standard: 'NEC', edition: '2026', section: '110.9' },
     }];
   }
   return [];

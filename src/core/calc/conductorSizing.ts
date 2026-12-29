@@ -2,7 +2,7 @@ import { OutOfTableRangeError, requireDefined } from '../domain/errors';
 import { CalcResult, CalcWarning, TraceStep, ENGINE_VERSION } from '../domain/trace';
 import { hasAmpacity, lookupAmpacity, conductorSizeLabel, SIZE_ORDER, ConductorMaterial, TempRating } from '../tables/table310_16';
 import { ambientCorrectionFactor, cccAdjustmentFactor } from '../tables/table310_15';
-import { hasTable9Row } from '../tables/chapter9';
+import { hasTable9Row, type Raceway } from '../tables/chapter9';
 import { calcVoltageDrop } from './voltageDrop';
 import { egcBaseSize, proportionalEgcUpsize, smallestSizeForCmil, AWG_CMIL } from '../tables/table250_122';
 import { selectOcpd, SMALL_CONDUCTOR_OCPD_CAP_CU, SMALL_CONDUCTOR_OCPD_CAP_AL } from '../tables/table240_6';
@@ -18,7 +18,7 @@ export interface ConductorSizingInput {
   targetPctVd: number;
   phase: '1ph' | '3ph';
   lengthFt: number;
-  conduitMagnetic: boolean;
+  conduitMagnetic: Raceway;
   powerFactor: number;
   nominalVoltage: number;
   conductorOperatingTempC: number;
@@ -64,7 +64,7 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
     substitution: `I_design = 1.25×${cont} + 1.00×${noncont}`,
     resultValue: designCurrent,
     resultUnit: 'A',
-    codeRefs: [{ standard: 'NEC', edition: '2023', section: '210.19(A)(1) / 215.2(A)(1) / 230.42' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', section: '210.19(A)(1) / 215.4(A)(1) / 230.42(A)' }],
   });
 
   const ambientFactor = ambientCorrectionFactor(input.ambientTempC, input.insulationRatedTemp);
@@ -124,11 +124,11 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
       resultValue: e.perSet,
       resultUnit: 'A',
       codeRefs: [
-        { standard: 'NEC', edition: '2023', table: '310.16' },
-        { standard: 'NEC', edition: '2023', table: '310.15(B)(1)' },
-        { standard: 'NEC', edition: '2023', table: '310.15(C)(1)' },
-        { standard: 'NEC', edition: '2023', section: '110.14(C)' },
-        { standard: 'NEC', edition: '2023', section: '240.4' },
+        { standard: 'NEC', edition: '2026', table: '310.16' },
+        { standard: 'NEC', edition: '2026', table: '310.15(B)(1)(1)' },
+        { standard: 'NEC', edition: '2026', table: '310.15(C)(1)' },
+        { standard: 'NEC', edition: '2026', section: '110.14(C)' },
+        { standard: 'NEC', edition: '2026', section: '240.4' },
       ],
     });
     if (e.ocpd === undefined) continue;
@@ -187,17 +187,25 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
     substitution: `design=${designCurrent}A, conductor ampacity=${totalAmpacity.toFixed(1)}A -> ${ocpdSize}A${ocpd.usedNextSizeUp ? ' (next standard size above conductor ampacity, 240.4(B))' : ''}`,
     resultValue: ocpdSize,
     resultUnit: 'A',
-    codeRefs: [{ standard: 'NEC', edition: '2023', section: '240.6(A) / 240.4(B) / 240.4(C) / 240.4(D)' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', section: '240.6(A) / 240.4(B) / 240.4(C) / 240.4(D)' }],
   });
   if (ocpd.usedNextSizeUp) {
     warnings.push({
       level: 'info',
       message: `The ${ocpdSize}A device is above the conductor ampacity (${totalAmpacity.toFixed(1)}A), using the 240.4(B) next-size-up rule. That rule does not apply to multi-outlet branch circuits supplying receptacles for cord-and-plug loads.`,
-      codeRef: { standard: 'NEC', edition: '2023', section: '240.4(B)' },
+      codeRef: { standard: 'NEC', edition: '2026', section: '240.4(B)' },
     });
   }
 
-  // 250.122(B): if the chosen phase conductor is larger than the smallest one
+  if (designCurrent <= 10) {
+    warnings.push({
+      level: 'info',
+      message: 'A 10 A device is also a standard rating (Table 240.6(A)). It is permitted only for the loads in 210.23(A), never for receptacles, so 15 A is shown.',
+      codeRef: { standard: 'NEC', edition: '2026', section: '210.18 / 210.23(A)' },
+    });
+  }
+
+  // 250.122(D): if the chosen phase conductor is larger than the smallest one
   // that satisfies ampacity, terminations, and OCPD, upsize EGC proportionally.
   const egcBase = egcBaseSize(ocpdSize, material);
   let egcCmil = egcBase.cmil;
@@ -207,17 +215,17 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
     egcSize = smallestSizeForCmil(egcCmil);
     warnings.push({
       level: 'info',
-      message: `Phase conductor increased from the ${conductorSizeLabel(minimumSize)} minimum to ${conductorSizeLabel(chosenSize)}. EGC increased proportionally from ${egcBase.size} to ${egcSize} per 250.122(B).`,
-      codeRef: { standard: 'NEC', edition: '2023', section: '250.122(B)' },
+      message: `Phase conductor increased from the ${conductorSizeLabel(minimumSize)} minimum to ${conductorSizeLabel(chosenSize)}. EGC increased proportionally from ${egcBase.size} to ${egcSize} per 250.122(D).`,
+      codeRef: { standard: 'NEC', edition: '2026', section: '250.122(D)' },
     });
   }
   trace.push({
     step: 'EGC sizing from OCPD rating',
-    formulaLatex: 'EGC = Table\\ 250.122(OCPD),\\ \\text{upsized proportionally if phase conductors upsized (250.122(B))}',
+    formulaLatex: 'EGC = Table\\ 250.122(OCPD),\\ \\text{upsized proportionally if phase conductors upsized (250.122(D))}',
     substitution: `OCPD=${ocpdSize}A -> base ${egcBase.size}, final ${egcSize}`,
     resultValue: egcCmil,
     resultUnit: 'cmil',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '250.122' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: '250.122' }],
   });
 
   assumptions.push(
@@ -232,9 +240,9 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
     warnings,
     assumptions,
     codeRefs: [
-      { standard: 'NEC', edition: '2023', table: '310.16' },
-      { standard: 'NEC', edition: '2023', table: '250.122' },
-      { standard: 'NEC', edition: '2023', section: '110.14(C)' },
+      { standard: 'NEC', edition: '2026', table: '310.16' },
+      { standard: 'NEC', edition: '2026', table: '250.122' },
+      { standard: 'NEC', edition: '2026', section: '110.14(C)' },
     ],
   };
 }

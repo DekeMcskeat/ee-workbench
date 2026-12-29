@@ -6,7 +6,7 @@ Status of the physical-codebook verification pass called for in `README.md`
 ## How to use this
 
 1. Get free read access to the official text: register (free, email only) at
-   nfpa.org for the NFPA 70 (2023) online viewer. Free-access program:
+   nfpa.org for the NFPA 70 online viewer. Free-access program:
    https://www.nfpa.org/for-professionals/codes-and-standards/list-of-codes-and-standards/free-access
 2. Open the table this file lists and compare it row-by-row against
    `src/core/tables/*.ts`.
@@ -16,6 +16,35 @@ Status of the physical-codebook verification pass called for in `README.md`
    "unverified transcription" banner for that calculator can come out of the
    UI and the sourcing-note comment in the table file can be updated to say
    verified, by whom, and on what date/edition.
+
+## NEC 2026 review completed 2026-12-28 (engine 0.5.0)
+
+Every table and section reference in the engine was compared with the NFPA 70,
+2026 edition, using page images. This was an AI-assisted review: have a
+qualified person confirm it before relying on it. It supersedes the edition
+notes in the older passes below.
+
+| Table (2026 number) | Result |
+|---|---|
+| 310.16, 310.15(B)(1)(1), 310.15(C)(1) | Match |
+| 240.4(D) | Match |
+| 240.6(A) | 10 A added. 15 A stays the smallest device selected, because 10 A circuits may not supply receptacles (210.18, 210.23(A)) |
+| 250.122 | **Corrected:** aluminum at 5000 and 6000 A is 1250 kcmil (was 1200) |
+| 430.250 | **Corrected:** 125, 150 and 200 HP are listed at 200, 208 and 230 V, and were wrongly refused |
+| 430.7(B) | Match |
+| 120.42(A), office and warehouse | Values match. **Guidance corrected:** the 2026 values no longer include the 125% continuous-load factor (see Annex D, Example D3) |
+| Chapter 9 Tables 1, 4 (EMT), 5 (THHN) | Match |
+| Chapter 9 Table 9 | Match. **Added** the aluminum-conduit resistance column, which PVC values had stood in for |
+| Chapter 9 Table 8, Note 2 | **Corrected:** aluminum temperature coefficient is 0.00330 at 75°C (was 0.00403) |
+
+Rules corrected:
+
+- Office receptacle load is at least 1 VA/ft² (120.14(J), 120.43).
+- Single-phase motors are refused; the engine had used three-phase currents for them.
+
+Sections renumbered in this edition or corrected here: Article 220 is now 120,
+215.2 is 215.4, 450.3(B) is 450.5(B), and the rule for larger ground wires is
+250.122(D). The capacitor disconnect rating is in 460.10.
 
 ## Cross-check pass completed 2026-09-15 (AI review against training data — NOT a substitute for step 2 above)
 
@@ -106,12 +135,11 @@ table coverage, not a gap in this pass.
 
 ## Not yet populated (unchanged from README "Known gaps")
 
-- NEC Table 430.251 does not exist as a real citation (already correctly
-  handled — LRA is resolved via nameplate/code-letter/design-letter instead).
-- Table 220.42(A) — only `office` (1.3) and `warehouse_storage` (1.2) populated.
-  These replaced the 2017 values (3.5 / 0.25), which had been labelled 2023.
-  Checked against secondary sources only: confirm against a 2023 codebook.
-- Table 240.6(A) — the 10 A rating added in the 2023 edition is not included.
+- NEC Tables 430.251(A) and (B) list locked-rotor currents for selecting
+  disconnecting means and controllers only. LRA is resolved from the nameplate,
+  code letter or design letter instead.
+- Table 120.42(A): only `office` and `warehouse_storage` are populated.
+- Table 430.248 (single-phase motors) is not populated.
 - Chapter 9 Table 9 sizes/materials outside the current 14 AWG–1000 kcmil
   Cu/Al range, if any additional sizes are ever needed.
 - Table 430.250's unity-power-factor column for *synchronous* motors

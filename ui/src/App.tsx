@@ -23,7 +23,7 @@ import type { PanelCircuit } from '../../src/core/calc/panelBalance';
 import { panelScheduleCsv, calcTraceCsv, fieldCheckHistoryCsv, bomCsv, type BomEntry } from '../../src/core/report/csv';
 import type { FieldCheckHistoryRow } from '../../src/core/calc/fieldVariance';
 import { listFieldChecksForNode } from '../../src/core/persistence/fieldCheckStore';
-import { sizes, allSizes, motorVoltages, tempRatings, materials, occupancies } from './constants';
+import { sizes, allSizes, motorVoltages, tempRatings, materials, occupancies, raceways, parseRaceway } from './constants';
 import { presentError, fmt, hasNonFiniteNumber, InputValidationError, type PresentedError } from './errorPresentation';
 import { Input, Select, downloadBlob, ErrorState, WARNING_STYLE, AuditModal } from './uiKit';
 import { FieldView } from './FieldView';
@@ -36,8 +36,8 @@ const TOOLS: { id: Tool; label: string; icon: typeof Gauge; eyebrow: string; blu
   { id: 'voltage', label: 'Voltage drop', icon: Gauge, eyebrow: 'CHAPTER 9 · TABLE 9', blurb: 'Two-method %VD check against a project target.' },
   { id: 'conduit', label: 'Conduit fill', icon: Layers3, eyebrow: 'CHAPTER 9 · TABLES 1, 4 & 5', blurb: 'Check conductor area against raceway fill limits.' },
   { id: 'conductor', label: 'Conductor sizing', icon: Cable, eyebrow: 'TABLE 310.16 · 310.15 · 250.122', blurb: 'Iterative ampacity + VD sizing, EGC and OCPD.' },
-  { id: 'load', label: 'Load calc', icon: Building2, eyebrow: 'TABLE 220.42(A) · 220.14(I) · 430.250', blurb: 'Branch and feeder connected load.' },
-  { id: 'transformer', label: 'Transformer', icon: Zap, eyebrow: 'TABLE 450.3(B)', blurb: 'FLA and point-to-point available fault current.' },
+  { id: 'load', label: 'Load calc', icon: Building2, eyebrow: 'TABLE 120.42(A) · 120.14(I) · 430.250', blurb: 'Branch and feeder connected load.' },
+  { id: 'transformer', label: 'Transformer', icon: Zap, eyebrow: 'TABLE 450.5(B)', blurb: 'FLA and point-to-point available fault current.' },
   { id: 'pf', label: 'Power factor', icon: Activity, eyebrow: 'ARTICLE 460', blurb: 'Capacitor kVAR sizing and harmonic resonance check.' },
   { id: 'motor', label: 'Motor starting', icon: RotateCw, eyebrow: 'TABLE 430.250 · NEMA MG 1', blurb: 'Starting current and voltage dip, source + feeder.' },
 ];
@@ -320,7 +320,7 @@ export function App() {
     try {
       let out: CalcResult<any>;
       if (tool === 'voltage') {
-        out = calcVoltageDrop({ ...vd, material: vd.material as 'Cu' | 'Al', phase: vd.phase as '1ph' | '3ph', conduitMagnetic: vd.conduitMagnetic === 'true', ampacityDesignCurrent: +vd.ampacityDesignCurrent, lengthFt: +vd.lengthFt, powerFactor: +vd.powerFactor, nominalVoltage: +vd.nominalVoltage, conductorOperatingTempC: +vd.conductorOperatingTempC, parallelSets: +vd.parallelSets, targetPctVd: +vd.targetPctVd });
+        out = calcVoltageDrop({ ...vd, material: vd.material as 'Cu' | 'Al', phase: vd.phase as '1ph' | '3ph', conduitMagnetic: parseRaceway(vd.conduitMagnetic), ampacityDesignCurrent: +vd.ampacityDesignCurrent, lengthFt: +vd.lengthFt, powerFactor: +vd.powerFactor, nominalVoltage: +vd.nominalVoltage, conductorOperatingTempC: +vd.conductorOperatingTempC, parallelSets: +vd.parallelSets, targetPctVd: +vd.targetPctVd });
       } else if (tool === 'conduit') {
         out = calcConduitFill({ conductors: [{ size: fill.size, count: +fill.count }], conduitType: 'EMT', tradeSize: fill.tradeSize, isNipple: fill.isNipple });
       } else if (tool === 'conductor') {
@@ -328,7 +328,7 @@ export function App() {
           continuousAmps: +cond.continuousAmps, noncontinuousAmps: +cond.noncontinuousAmps, material: cond.material as 'Cu' | 'Al',
           insulationRatedTemp: +cond.insulationRatedTemp as 60 | 75 | 90, terminationTempRating: +cond.terminationTempRating as 60 | 75 | 90,
           ambientTempC: +cond.ambientTempC, cccCount: +cond.cccCount, targetPctVd: +cond.targetPctVd, phase: cond.phase as '1ph' | '3ph',
-          lengthFt: +cond.lengthFt, conduitMagnetic: cond.conduitMagnetic === 'true', powerFactor: +cond.powerFactor,
+          lengthFt: +cond.lengthFt, conduitMagnetic: parseRaceway(cond.conduitMagnetic), powerFactor: +cond.powerFactor,
           nominalVoltage: +cond.nominalVoltage, conductorOperatingTempC: +cond.conductorOperatingTempC, parallelSets: +cond.parallelSets,
         });
       } else if (tool === 'load') {
@@ -348,7 +348,7 @@ export function App() {
           startingMethod: motor.startingMethod as 'DOL' | 'star_delta' | 'soft_start' | 'VFD',
           currentLimitMultipleOfFlc: motor.startingMethod === 'soft_start' || motor.startingMethod === 'VFD' ? +motor.currentLimitMultipleOfFlc : undefined,
           sourceAvailableFaultCurrentA: +motor.sourceAvailableFaultCurrentA,
-          feeder: { size: motor.feederSize, material: motor.feederMaterial as 'Cu' | 'Al', lengthFt: +motor.lengthFt, conduitMagnetic: motor.conduitMagnetic === 'true', conductorOperatingTempC: +motor.conductorOperatingTempC, parallelSets: +motor.parallelSets },
+          feeder: { size: motor.feederSize, material: motor.feederMaterial as 'Cu' | 'Al', lengthFt: +motor.lengthFt, conduitMagnetic: parseRaceway(motor.conduitMagnetic), conductorOperatingTempC: +motor.conductorOperatingTempC, parallelSets: +motor.parallelSets },
         });
       }
       if (hasNonFiniteNumber(out.result)) {
@@ -413,7 +413,7 @@ export function App() {
             <Select label="System" value={vd.phase} onChange={updateVd('phase')} options={[{ value: '3ph', label: '3-phase' }, { value: '1ph', label: 'Single-phase' }]}/>
             <Input label="Nominal voltage" suffix="V" value={vd.nominalVoltage} onChange={updateVd('nominalVoltage')}/>
             <Input label="Power factor" value={vd.powerFactor} onChange={updateVd('powerFactor')}/><Input label="Target voltage drop" suffix="%" value={vd.targetPctVd} onChange={updateVd('targetPctVd')}/>
-            <Select label="Raceway" value={vd.conduitMagnetic} onChange={updateVd('conduitMagnetic')} options={[{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }]}/>
+            <Select label="Raceway" value={vd.conduitMagnetic} onChange={updateVd('conduitMagnetic')} options={raceways}/>
             <Input label="Operating temp." suffix="°C" value={vd.conductorOperatingTempC} onChange={updateVd('conductorOperatingTempC')}/>
             <Input label="Parallel sets" value={vd.parallelSets} onChange={updateVd('parallelSets')}/>
           </div>}
@@ -436,7 +436,7 @@ export function App() {
             <Input label="Current-carrying conductors" value={cond.cccCount} onChange={updateCond('cccCount')}/>
             <Select label="System" value={cond.phase} onChange={updateCond('phase')} options={[{ value: '3ph', label: '3-phase' }, { value: '1ph', label: 'Single-phase' }]}/>
             <Input label="One-way length" suffix="ft" value={cond.lengthFt} onChange={updateCond('lengthFt')}/>
-            <Select label="Raceway" value={cond.conduitMagnetic} onChange={updateCond('conduitMagnetic')} options={[{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }]}/>
+            <Select label="Raceway" value={cond.conduitMagnetic} onChange={updateCond('conduitMagnetic')} options={raceways}/>
             <Input label="Power factor" value={cond.powerFactor} onChange={updateCond('powerFactor')}/>
             <Input label="Nominal voltage" suffix="V" value={cond.nominalVoltage} onChange={updateCond('nominalVoltage')}/>
             <Input label="Target voltage drop" suffix="%" value={cond.targetPctVd} onChange={updateCond('targetPctVd')}/>
@@ -445,7 +445,7 @@ export function App() {
           </div>}
 
           {tool === 'load' && <div className="form-grid">
-            <Select label="Occupancy (220.42(A))" value={load.occupancy} onChange={updateLoad('occupancy')} options={occupancies}/>
+            <Select label="Occupancy (120.42(A))" value={load.occupancy} onChange={updateLoad('occupancy')} options={occupancies}/>
             <Input label="Floor area" suffix="ft²" value={load.areaFt2} onChange={updateLoad('areaFt2')}/>
             <Input label="Receptacle yokes" value={load.receptacleYokeCount} onChange={updateLoad('receptacleYokeCount')}/>
             <Input label="Misc. equipment load" suffix="VA" value={load.miscVa} onChange={updateLoad('miscVa')}/>
@@ -481,7 +481,7 @@ export function App() {
             <Select label="Feeder material" value={motor.feederMaterial} onChange={updateMotor('feederMaterial')} options={materials}/>
             <Select label="Feeder size" value={motor.feederSize} onChange={updateMotor('feederSize')} options={['12', '10', '8', '6', '4', '2', '1/0', '4/0', '250', '500'].map(s => ({ value: s, label: s }))}/>
             <Input label="Feeder length" suffix="ft" value={motor.lengthFt} onChange={updateMotor('lengthFt')}/>
-            <Select label="Raceway" value={motor.conduitMagnetic} onChange={updateMotor('conduitMagnetic')} options={[{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }]}/>
+            <Select label="Raceway" value={motor.conduitMagnetic} onChange={updateMotor('conduitMagnetic')} options={raceways}/>
             <Input label="Operating temp." suffix="°C" value={motor.conductorOperatingTempC} onChange={updateMotor('conductorOperatingTempC')}/>
             <Input label="Parallel sets" value={motor.parallelSets} onChange={updateMotor('parallelSets')}/>
           </div>}
@@ -837,6 +837,6 @@ function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd
 }
 
 function InfoModal({ type, onClose }: { type: 'standards' | 'help'; onClose: () => void }) {
-  const content = type === 'standards' ? ['STANDARDS STATUS', 'NEC 2023 table coverage', 'This UI exposes only the kernel’s verified subset. Unsupported values are blocked instead of estimated.'] : ['QUICK HELP', 'Use the workbench', 'Build a one-line: select a node in the tree (or add one), fill in its form, and the result card updates live. Panels auto-pull branch-circuit VA from Load children for phase balancing; feeders and motors can pull available fault current from their parent. Export a PDF calc package or CSV from any node.'];
+  const content = type === 'standards' ? ['STANDARDS STATUS', 'NEC 2026 table coverage', 'This UI exposes only the kernel’s verified subset. Unsupported values are blocked instead of estimated.'] : ['QUICK HELP', 'Use the workbench', 'Build a one-line: select a node in the tree (or add one), fill in its form, and the result card updates live. Panels auto-pull branch-circuit VA from Load children for phase balancing; feeders and motors can pull available fault current from their parent. Export a PDF calc package or CSV from any node.'];
   return <div className="modal-backdrop" onMouseDown={onClose}><section className="info-modal" onMouseDown={e => e.stopPropagation()}><button className="icon-button close-modal" aria-label="Close" onClick={onClose}><X size={19}/></button><p className="eyebrow">{content[0]}</p><h2>{content[1]}</h2><p>{content[2]}</p><button className="calculate" onClick={onClose}>Done</button></section></div>;
 }

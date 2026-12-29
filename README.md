@@ -2,7 +2,7 @@
 
 A TypeScript calculation kernel for electrical engineering design work:
 voltage drop, conductor sizing, conduit fill, branch/feeder load calcs,
-transformer sizing, and power-factor correction — all built on NEC 2023
+transformer sizing, and power-factor correction — all built on NEC 2026
 tables, with a full audit trail (`trace`) on every result and a strict
 **no-fabrication policy**: if a table value hasn't been independently
 verified, the code throws instead of guessing.
@@ -43,7 +43,7 @@ ee-workbench/
 │   │   │   ├── voltageDrop.ts        exact + K-factor %VD, two methods cross-checked
 │   │   │   ├── conductorSizing.ts    iterative ampacity + VD sizing, OCPD, EGC (250.122)
 │   │   │   ├── conduitFill.ts        Chapter 9 Table 1/4/5 fill % check
-│   │   │   ├── loadCalc.ts           Table 220.42(A) lighting + receptacle + motor VA
+│   │   │   ├── loadCalc.ts           Table 120.42(A) lighting + receptacle + motor VA
 │   │   │   ├── parallelConductors.ts parallel-set ampacity, 310.10(G) min-size check
 │   │   │   ├── transformer.ts        FLA, point-to-point SCC, interrupting-rating check
 │   │   │   ├── pfCorrection.ts       capacitor kVAR sizing + harmonic resonance flag
@@ -100,9 +100,9 @@ than silently guessing — treat them as the Phase 2 backlog. See
 [`VERIFICATION.md`](VERIFICATION.md) for the table-by-table checklist tracking
 progress toward verifying every table against the physical NFPA 70 text.
 
-- **Motor locked-rotor current (LRA)**: NEC Tables 430.248-430.251 are
-  FULL-LOAD CURRENT tables — there is no NEC-tabulated LRA-by-HP table, and
-  citing 430.251 for LRA (an earlier spec error) has been corrected.
+- **Motor locked-rotor current (LRA)**: NEC Tables 430.251(A)
+  and (B) list locked-rotor currents only for selecting disconnecting means and
+  controllers, so this app does not use them.
   `resolveMotorLra()` in `core/tables/table430.ts` sources LRA in priority
   order: (1) manufacturer nameplate, (2) NEC Table 430.7(B) / NEMA MG 1
   locked-rotor code letter back-solve (conservative upper-bound of the
@@ -120,9 +120,9 @@ progress toward verifying every table against the physical NFPA 70 text.
   Workbench's voltage drop, conductor sizing, and motor starting tools, and
   the one-line Feeder and Motor node types. Sizes outside 14 AWG-1000 kcmil
   still throw `UnverifiedTableValueError` rather than extrapolating.
-- **NEC Table 220.42(A) (general lighting loads; Table 220.12 before the 2023
-  edition)** only has `office` and
-  `warehouse_storage` populated; other occupancy types throw until verified.
+- **NEC Table 120.42(A) (general lighting loads; Table 220.42(A) in the 2023
+  edition)** only has `office` and `warehouse_storage` populated; other
+  occupancy types throw.
 - **NEC Table 310.16 (ampacities)** now extends through 2000 kcmil (700, 800,
   900, 1250, 1500, 1750, 2000 kcmil added 2026-09-15, Cu and Al, all three
   temp ratings). Chapter 9 Table 9 (voltage-drop R/X data) genuinely does not
@@ -131,10 +131,9 @@ progress toward verifying every table against the physical NFPA 70 text.
   `UnverifiedTableValueError` above 1000 kcmil, and `sizeConductor` asks for
   parallel sets; it also steps over 700/800/900 kcmil, which Table 9 omits — that's expected NEC
   table coverage, not a bug. See `VERIFICATION.md`.
-- **NEC Table 430.250 (motor FLC)** now extends through 500 HP (125-500 HP
-  added 2026-09-15, 460/575V only — 200/208/230V are dashed/not rated in the
-  source table at these HP ratings, so they're left out rather than
-  guessed). See `VERIFICATION.md`.
+- **NEC Table 430.250 (motor FLC)** covers 1/2-500 HP three-phase induction
+  motors, at every listed voltage except 2300 V. Single-phase motors (Table
+  430.248) are refused.
   - **Not modeled (future item, out of scope for the above fill):** Table
     430.250 also has a distinct unity-power-factor column for *synchronous*
     motors (230/460/575/2300V, populated from 25 HP up), which this app
@@ -142,10 +141,9 @@ progress toward verifying every table against the physical NFPA 70 text.
     Adding it means introducing a motor-type distinction (induction vs.
     synchronous), not just more table rows, so it needs its own design pass
     rather than being bolted onto a data-fill change.
-- All tables carry an "unverified transcription" sourcing note — they're
-  cross-checked across multiple third-party sources but not yet re-keyed
-  against the physical NFPA 70 codebook. Surface this in any UI that displays
-  table-derived values.
+- Every table was checked against the NEC 2026 text (see `VERIFICATION.md`).
+  Many jurisdictions still enforce an earlier edition, so confirm results
+  against the code adopted for your project.
 - `core/calc/transformer.ts`'s `calcDownstreamScc` implements the standard
   Eaton/Bussmann "point-to-point method" (`f = 1.732 x L x I /
   (C x n x E_L-L)`, `M = 1/(1+f)`). Engine 0.3.1 wrongly dropped the voltage

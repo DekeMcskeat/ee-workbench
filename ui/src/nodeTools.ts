@@ -17,7 +17,7 @@ import { ENGINE_VERSION } from '../../src/core/domain/trace';
 import type { NodeType, OneLineNode } from '../../src/core/domain/node';
 import type { FieldCheck } from '../../src/core/domain/fieldCheck';
 import { conductorSizeLabel, conductorSizeUnit, type TempRating } from '../../src/core/tables/table310_16';
-import { motorVoltages, tempRatings, materials, occupancies } from './constants';
+import { motorVoltages, tempRatings, materials, occupancies, raceways, parseRaceway } from './constants';
 import { InputValidationError, hasNonFiniteNumber } from './errorPresentation';
 
 export type FieldType = 'number' | 'text' | 'select' | 'checkbox';
@@ -220,7 +220,7 @@ const utilityTool: SubTool = {
 };
 
 const transformerTool: SubTool = {
-  id: 'transformer', label: 'Transformer sizing', eyebrow: 'TABLE 450.3(B)', blurb: 'FLA and point-to-point available fault current at the secondary.',
+  id: 'transformer', label: 'Transformer sizing', eyebrow: 'TABLE 450.5(B)', blurb: 'FLA and point-to-point available fault current at the secondary.',
   defaultData: { kva: '1000', primaryVoltage: '13800', secondaryVoltage: '480', phase: '3ph', percentZ: '5.75' },
   fields: [
     { key: 'kva', label: 'Rating', type: 'number', suffix: 'kVA' },
@@ -242,10 +242,10 @@ const transformerTool: SubTool = {
 };
 
 const panelLoadTool: SubTool = {
-  id: 'load', label: 'Load calc', eyebrow: 'TABLE 220.42(A) · 220.14(I) · 430.250', blurb: "This panel's own connected load (lighting, receptacles, misc., one motor).",
+  id: 'load', label: 'Load calc', eyebrow: 'TABLE 120.42(A) · 120.14(I) · 430.250', blurb: "This panel's own connected load (lighting, receptacles, misc., one motor).",
   defaultData: { occupancy: 'office', areaFt2: '2000', receptacleYokeCount: '40', miscVa: '10000', includeMotor: false, motorHp: '3', motorVoltage: '208' },
   fields: [
-    { key: 'occupancy', label: 'Occupancy (220.42(A))', type: 'select', options: occupancies },
+    { key: 'occupancy', label: 'Occupancy (120.42(A))', type: 'select', options: occupancies },
     { key: 'areaFt2', label: 'Floor area', type: 'number', suffix: 'ft²' },
     { key: 'receptacleYokeCount', label: 'Receptacle yokes', type: 'number' },
     { key: 'miscVa', label: 'Misc. equipment load', type: 'number', suffix: 'VA' },
@@ -298,7 +298,7 @@ const feederConductorTool: SubTool = {
     { key: 'cccCount', label: 'Current-carrying conductors', type: 'number' },
     { key: 'phase', label: 'System', type: 'select', options: [{ value: '3ph', label: '3-phase' }, { value: '1ph', label: 'Single-phase' }] },
     { key: 'lengthFt', label: 'One-way length', type: 'number', suffix: 'ft' },
-    { key: 'conduitMagnetic', label: 'Raceway', type: 'select', options: [{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }] },
+    { key: 'conduitMagnetic', label: 'Raceway', type: 'select', options: raceways },
     { key: 'powerFactor', label: 'Power factor', type: 'number' },
     { key: 'nominalVoltage', label: 'Nominal voltage', type: 'number', suffix: 'V' },
     { key: 'targetPctVd', label: 'Target voltage drop', type: 'number', suffix: '%' },
@@ -309,7 +309,7 @@ const feederConductorTool: SubTool = {
     continuousAmps: +data.continuousAmps, noncontinuousAmps: +data.noncontinuousAmps, material: data.material,
     insulationRatedTemp: +data.insulationRatedTemp as TempRating, terminationTempRating: +data.terminationTempRating as TempRating,
     ambientTempC: +data.ambientTempC, cccCount: +data.cccCount, targetPctVd: +data.targetPctVd, phase: data.phase,
-    lengthFt: +data.lengthFt, conduitMagnetic: data.conduitMagnetic === 'true', powerFactor: +data.powerFactor,
+    lengthFt: +data.lengthFt, conduitMagnetic: parseRaceway(data.conduitMagnetic), powerFactor: +data.powerFactor,
     nominalVoltage: +data.nominalVoltage, conductorOperatingTempC: +data.conductorOperatingTempC, parallelSets: +data.parallelSets,
   }),
   metric: (r) => ({ value: r.chosenSize, unit: conductorSizeUnit(r.chosenSize), label: `chosen size · ${r.iterations} iteration${r.iterations === 1 ? '' : 's'}` }),
@@ -373,7 +373,7 @@ const motorTool: SubTool = {
     { key: 'feederMaterial', label: 'Feeder material', type: 'select', options: materials },
     { key: 'feederSize', label: 'Feeder size', type: 'select', options: ['12', '10', '8', '6', '4', '2', '1/0', '4/0', '250', '500'].map(s => ({ value: s, label: s })) },
     { key: 'lengthFt', label: 'Feeder length', type: 'number', suffix: 'ft' },
-    { key: 'conduitMagnetic', label: 'Raceway', type: 'select', options: [{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }] },
+    { key: 'conduitMagnetic', label: 'Raceway', type: 'select', options: raceways },
     { key: 'conductorOperatingTempC', label: 'Operating temp.', type: 'number', suffix: '°C' },
     { key: 'parallelSets', label: 'Parallel sets', type: 'number' },
   ],
@@ -384,7 +384,7 @@ const motorTool: SubTool = {
     startingMethod: data.startingMethod,
     currentLimitMultipleOfFlc: data.startingMethod === 'soft_start' || data.startingMethod === 'VFD' ? +data.currentLimitMultipleOfFlc : undefined,
     sourceAvailableFaultCurrentA: +data.sourceAvailableFaultCurrentA,
-    feeder: { size: data.feederSize, material: data.feederMaterial, lengthFt: +data.lengthFt, conduitMagnetic: data.conduitMagnetic === 'true', conductorOperatingTempC: +data.conductorOperatingTempC, parallelSets: +data.parallelSets },
+    feeder: { size: data.feederSize, material: data.feederMaterial, lengthFt: +data.lengthFt, conduitMagnetic: parseRaceway(data.conduitMagnetic), conductorOperatingTempC: +data.conductorOperatingTempC, parallelSets: +data.parallelSets },
   }),
   metric: (r) => ({ value: r.terminalVoltageDipPct.toFixed(2), unit: '%', label: 'terminal starting dip', danger: r.terminalVoltageDipPct > 15 }),
   rows: (r) => [{ label: 'FLC', value: `${r.flc.toFixed(1)} A` }, { label: `LRA (${r.lraSource.replace(/_/g, ' ')})`, value: `${r.lra.toFixed(1)} A` }, { label: 'Actual starting current', value: `${r.actualStartingCurrent.toFixed(1)} A` }, { label: 'Bus dip', value: `${r.busVoltageDipPct.toFixed(2)}%` }],
@@ -406,7 +406,7 @@ const loadBranchTool: SubTool = {
   run: (data) => wrapAsResult(
     [{ label: 'Branch load', value: +data.va, unit: 'VA' }, { label: 'Phase tap', value: data.tap }],
     { va: +data.va, tap: data.tap, continuous: !!data.continuous, breakerA: data.breakerA ? +data.breakerA : undefined },
-    'Single branch-circuit VA as entered — feeds the parent panel\'s Phase Balance tab automatically. Apply 125% continuous-load factor upstream, at the feeder/OCPD sizing step, per 210.19(A)(1).',
+    'Single branch-circuit VA as entered — feeds the parent panel\'s Phase Balance tab automatically. Apply 125% continuous-load factor upstream, at the feeder/OCPD sizing step, per 210.19(A)(1) and 215.4(A)(1).',
   ),
   metric: (r) => ({ value: r.va.toFixed(0), unit: 'VA', label: 'branch load' }),
   rows: (r) => [{ label: 'Phase tap', value: r.tap }, { label: 'Continuous', value: r.continuous ? 'Yes' : 'No' }, { label: 'Breaker/OCPD', value: r.breakerA ? `${r.breakerA} A` : 'not entered' }],

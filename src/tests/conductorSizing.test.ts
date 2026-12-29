@@ -18,7 +18,7 @@ const base: ConductorSizingInput = {
   powerFactor: 0.9, nominalVoltage: 480, conductorOperatingTempC: 75, parallelSets: 1,
 };
 const size = (over: Partial<ConductorSizingInput>) => sizeConductor({ ...base, ...over });
-const upsized = (out: ReturnType<typeof size>) => out.warnings.some(w => w.message.includes('250.122(B)'));
+const upsized = (out: ReturnType<typeof size>) => out.warnings.some(w => w.message.includes('250.122(D)'));
 
 describe('sizeConductor', () => {
   it('80 A continuous, copper: 100 A design -> 3 AWG, 100 A device, 8 AWG ground', () => {

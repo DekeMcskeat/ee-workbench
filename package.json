@@ -1,6 +1,6 @@
 {
   "name": "ee-workbench",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Electrical Engineering Workbench — NEC-based calculation kernel (voltage drop, conductor sizing, conduit fill, load calc, transformer sizing, PF correction) with a full audit trail and a strict no-fabrication policy on table data.",
   "private": true,
   "type": "commonjs",

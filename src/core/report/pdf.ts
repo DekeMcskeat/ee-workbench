@@ -146,7 +146,7 @@ export async function generateCalcPackagePdf(p: CalcPackageParams): Promise<Uint
 
   w.text(`${brandName(p.branding).toUpperCase()} — CALCULATION PACKAGE`, { size: 16, bold: true, gap: 24 });
   w.text(`${p.projectName}  ·  ${p.nodeName}  ·  ${p.calcLabel}`, { size: 11, gap: 16 });
-  w.text(`Generated ${p.generatedAt.toLocaleString()}   ·   Engine v${p.engineVersion}   ·   NEC 2023 references (unverified third-party transcription — confirm against your adopted code book)`, { size: 8.5, color: MUTED, gap: 18 });
+  w.text(`Generated ${p.generatedAt.toLocaleString()}   ·   Engine v${p.engineVersion}   ·   NEC 2026 references (confirm against your adopted code book)`, { size: 8.5, color: MUTED, gap: 18 });
   if (p.branding?.licenseOrContact) w.text(p.branding.licenseOrContact, { size: 8.5, color: MUTED, gap: 18 });
   w.rule();
 

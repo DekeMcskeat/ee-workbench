@@ -55,7 +55,7 @@ export const WARNING_STYLE: Record<CalcWarning['level'], { className: string; ic
 export function AuditModal({ result, onClose }: { result: CalcResult<unknown>; onClose: () => void }) {
   return <div className="modal-backdrop" onMouseDown={onClose}><section className="audit-modal" onMouseDown={e => e.stopPropagation()}>
     <div className="modal-head"><div><p className="eyebrow">AUDIT TRAIL</p><h2>Calculation evidence</h2></div><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19}/></button></div>
-    <div className="audit-meta"><span>Engine {result.engineVersion}</span><span>NEC 2023 references</span><span>Local calculation</span></div>
+    <div className="audit-meta"><span>Engine {result.engineVersion}</span><span>NEC 2026 references</span><span>Local calculation</span></div>
     <ol className="trace-list">{result.trace.map((step, i) => <li key={i}><span>{i + 1}</span><div>
       <b>{step.step}</b>
       {step.formulaLatex && <code className="trace-formula">{step.formulaLatex}</code>}

@@ -1,13 +1,7 @@
 /**
- * NEC Table 310.15(B)(1) — Ambient Temperature Correction Factors
- * NEC Table 310.15(C)(1) — Adjustment Factors for More Than 3 CCC
- *
- * SOURCING NOTE: originally a third-party transcription, cross-checked
- * across 3 independent sources; physically verified against a real 2017
- * NFPA 70 PDF — see `VERIFICATION.md` ("Physical-text pass completed
- * 2026-09-15"): exact match, no discrepancies. Both tables are unchanged
- * 2017->2023, so the values hold for the 2023 edition too, but the check
- * itself was performed against the 2017 physical text, not a 2023 copy.
+ * NEC Table 310.15(B)(1)(1) (ambient temperature correction, 30°C base) and
+ * Table 310.15(C)(1) (more than three current-carrying conductors).
+ * Checked against the NEC 2026 text on 2026-12-28; see VERIFICATION.md.
  */
 
 import { OutOfTableRangeError } from '../domain/errors';
@@ -43,12 +37,12 @@ export function ambientCorrectionFactor(ambientC: number, tempRating: TempRating
   // (e.g. 30.5) takes the hotter, more conservative one.
   const band = TABLE_310_15_B1.find(b => ambientC <= b.maxC);
   if (!band) {
-    throw new OutOfTableRangeError('NEC Table 310.15(B)(1)', `ambient ${ambientC}°C exceeds tabulated range (max 85°C)`);
+    throw new OutOfTableRangeError('NEC Table 310.15(B)(1)(1)', `ambient ${ambientC}°C exceeds tabulated range (max 85°C)`);
   }
   const f = band.factor[tempRating];
   if (Number.isNaN(f)) {
     throw new OutOfTableRangeError(
-      'NEC Table 310.15(B)(1)',
+      'NEC Table 310.15(B)(1)(1)',
       `no correction factor tabulated for ${tempRating}°C insulation at ${ambientC}°C ambient — conductor is not rated for use at this ambient`
     );
   }
