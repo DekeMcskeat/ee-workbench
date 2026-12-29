@@ -264,7 +264,7 @@ const panelLoadTool: SubTool = {
     motors: data.includeMotor ? [{ hp: data.motorHp, voltage: +data.motorVoltage as MotorVoltage, phase: 3 }] : [],
   }),
   metric: (r) => ({ value: (r.connectedVa / 1000).toFixed(2), unit: 'kVA', label: 'connected load' }),
-  rows: (r) => [{ label: 'Lighting', value: `${r.lightingVa.toFixed(0)} VA` }, { label: 'Receptacles', value: `${r.receptacleVa.toFixed(0)} VA` }, { label: 'Misc.', value: `${r.miscVa.toFixed(0)} VA` }, { label: 'Motor', value: `${r.motorVa.toFixed(0)} VA` }],
+  rows: (r) => [{ label: 'Lighting', value: `${r.lightingVa.toFixed(0)} VA` }, { label: 'Receptacles', value: `${r.receptacleVa.toFixed(0)} VA` }, { label: 'Misc.', value: `${r.miscVa.toFixed(0)} VA` }, { label: 'Motor', value: `${r.motorVa.toFixed(0)} VA` }, { label: 'After demand factors', value: `${(r.demandVa / 1000).toFixed(2)} kVA` }],
 };
 
 const panelBalanceTool: SubTool = {
@@ -293,10 +293,11 @@ const panelBalanceTool: SubTool = {
 
 const feederConductorTool: SubTool = {
   id: 'conductor', label: 'Conductor sizing', reference: 'NEC 310.15, 310.16, 250.122', blurb: 'Wire, breaker and ground size for this feeder.',
-  defaultData: { material: 'Cu', insulationRatedTemp: '90', terminationTempRating: '75', ambientTempC: '30', cccCount: '3', targetPctVd: '3', phase: '3ph', lengthFt: '', conduitMagnetic: 'false', powerFactor: '0.9', conductorOperatingTempC: '75', parallelSets: '1' },
+  defaultData: { applyDemand: true, material: 'Cu', insulationRatedTemp: '90', terminationTempRating: '75', ambientTempC: '30', cccCount: '3', targetPctVd: '3', phase: '3ph', lengthFt: '', conduitMagnetic: 'false', powerFactor: '0.9', conductorOperatingTempC: '75', parallelSets: '1' },
   fields: [
     { key: 'continuousAmps', label: 'Continuous load', type: 'number', suffix: 'A' },
     { key: 'noncontinuousAmps', label: 'Noncontinuous load', type: 'number', suffix: 'A' },
+    { key: 'applyDemand', label: 'Apply NEC demand factors to the loads below', type: 'checkbox', span2: true },
     { key: 'material', label: 'Conductor material', type: 'select', options: materials },
     { key: 'insulationRatedTemp', label: 'Insulation rating', type: 'select', options: tempRatings.map(t => ({ value: t, label: `${t}°C` })) },
     { key: 'terminationTempRating', label: 'Termination rating (110.14(C))', type: 'select', options: tempRatings.map(t => ({ value: t, label: `${t}°C` })) },
@@ -400,12 +401,21 @@ const motorTool: SubTool = {
   bomRow: ({ data }) => [{ label: 'Rating', value: `${data.hp} HP, ${data.voltage} V` }],
 };
 
+/** What the NEC lets a feeder count at less than 100%. */
+const loadKinds = [
+  { value: '', label: 'None, counts in full' },
+  { value: 'receptacle', label: 'General-use receptacles (120.47)' },
+  { value: 'warehouse_lighting', label: 'Warehouse general lighting (120.45)' },
+  { value: 'kitchen', label: 'Commercial kitchen equipment, one unit (120.56)' },
+];
+
 const loadBranchTool: SubTool = {
   id: 'branch', label: 'Branch circuit', blurb: "Load and phase for this circuit. The panel above picks these up.",
-  defaultData: { va: '1500', tap: 'A', continuous: false, breakerA: '' },
+  defaultData: { va: '1500', tap: 'A', demand: '', continuous: false, breakerA: '' },
   fields: [
     { key: 'va', label: 'Load', type: 'number', suffix: 'VA' },
     { key: 'tap', label: 'Phase tap', type: 'select', options: ['A', 'B', 'C', 'AB', 'BC', 'CA', 'ABC'].map(t => ({ value: t, label: t })) },
+    { key: 'demand', label: 'Demand factor', type: 'select', span2: true, options: loadKinds },
     { key: 'continuous', label: 'Continuous load (3+ hours)', type: 'checkbox', span2: true },
     { key: 'breakerA', label: 'Installed breaker (optional)', type: 'number', suffix: 'A', optional: true },
   ],

@@ -90,7 +90,7 @@ function collectLoads(node: OneLineNode, nodes: OneLineNode[], single: boolean):
   for (const child of childrenOf(node, nodes)) {
     if (child.type === 'load') {
       const d = subToolData(child, NODE_TOOLS.load[0]);
-      out.items.push({ kind: 'va', name: child.name, va: checkedVa(d.va, child.name), tap: d.tap, continuous: !!d.continuous });
+      out.items.push({ kind: 'va', name: child.name, va: checkedVa(d.va, child.name), tap: d.tap, continuous: !!d.continuous, demand: d.demand || undefined });
     } else if (child.type === 'motor') {
       const d = subToolData(child, NODE_TOOLS.motor[0]);
       out.items.push({ kind: 'motor', name: child.name, flc: lookupMotorFlc(d.hp, +d.voltage as MotorVoltage), voltage: +d.voltage });
@@ -137,7 +137,12 @@ function loadTabItems(panel: OneLineNode, single: boolean): LoadItem[] {
   const missing = ['areaFt2', 'receptacleYokeCount', 'miscVa'].some(k => d[k] === '' || !Number.isFinite(+d[k]));
   if (missing) throw new Error(`Finish the Load tab on "${panel.name}".`);
   const { result } = calcLoad({ occupancy: d.occupancy, areaFt2: +d.areaFt2, receptacleYokeCount: +d.receptacleYokeCount, miscVa: +d.miscVa, motors: [] });
-  const items: LoadItem[] = [{ kind: 'va', name: `${panel.name}: Load tab`, va: result.connectedVa, tap: single ? 'AB' : 'ABC', continuous: true }];
+  const tap = single ? 'AB' : 'ABC';
+  const items: LoadItem[] = [
+    { kind: 'va', name: `${panel.name}: lighting`, va: result.lightingVa, tap, continuous: true, demand: d.occupancy === 'warehouse_storage' ? 'warehouse_lighting' : undefined },
+    { kind: 'va', name: `${panel.name}: receptacles`, va: result.receptacleVa, tap, continuous: false, demand: 'receptacle', beforeMinimumVa: result.yokeVa, minimumVa: result.officeMinimumVa },
+    { kind: 'va', name: `${panel.name}: misc.`, va: result.miscVa, tap, continuous: true },
+  ];
   if (d.includeMotor) items.push({ kind: 'motor', name: `${panel.name}: motor`, flc: lookupMotorFlc(d.motorHp, +d.motorVoltage as MotorVoltage), voltage: +d.motorVoltage });
   return items;
 }
@@ -147,12 +152,13 @@ interface FeederLoad { link: Record<string, Link>; trace: TraceStep[]; assumptio
 function feederLoad(feeder: OneLineNode, nodes: OneLineNode[], voltage: string): FeederLoad {
   const failed = (problem: string): FeederLoad => ({ link: { continuousAmps: { problem }, noncontinuousAmps: {} }, trace: [], assumptions: [], warnings: [] });
   try {
-    const single = subToolData(feeder, toolOf(feeder, 'conductor')).phase === '1ph';
+    const settings = subToolData(feeder, toolOf(feeder, 'conductor'));
+    const single = settings.phase === '1ph', applyDemand = !!settings.applyDemand;
     const { items, empty, both, panelConfigs } = collectLoads(feeder, nodes, single);
     if (items.length === 0) return failed('Add loads below this feeder, or type a load here.');
     if (single && panelConfigs.has('3ph_4w')) throw new Error('This feeder is single-phase, but a panel below it is 3-phase.');
     const system: FeederLoadInput['system'] = !single ? '3ph' : panelConfigs.size > 0 ? '1ph_3w' : '1ph_2w';
-    const total = (list: LoadItem[]) => calcFeederLoad({ items: list, voltage: +voltage, system });
+    const total = (list: LoadItem[]) => calcFeederLoad({ items: list, voltage: +voltage, system, applyDemand });
     const out = total(items);
     const design = (list: LoadItem[]) => { const r = total(list).result; return 1.25 * r.continuousAmps + r.noncontinuousAmps; };
 
@@ -160,9 +166,12 @@ function feederLoad(feeder: OneLineNode, nodes: OneLineNode[], voltage: string):
       level: 'warning', message: `The Load tab on ${b.name} is higher than the circuits under it. This feeder uses the circuits.`,
     }));
     if (empty.length > 0) warnings.push({ level: 'warning', message: `No load is entered for ${empty.join(', ')}, so it counts as zero here.` });
+    if (out.result.demandApplied && items.some(i => i.kind === 'va' && i.demand === 'receptacle' && i.minimumVa === undefined)) {
+      warnings.push({ level: 'info', message: 'Receptacle demand factors were applied. In an office building, receptacles can\'t count for less than 1 VA/ft² (120.43), so check that too.' });
+    }
     if (items.some(i => i.kind === 'motor')) warnings.push({ level: 'info', message: 'The breaker size does not allow for motor starting. Check it against NEC Article 430.' });
 
-    const from = 'the loads below';
+    const from = `the loads below${out.result.demandApplied ? ', after demand factors' : ''}`;
     return {
       link: {
         continuousAmps: { value: String(out.result.continuousAmps), from, offer: `${out.result.continuousAmps} A continuous and ${out.result.noncontinuousAmps} A noncontinuous` },
