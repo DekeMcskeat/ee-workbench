@@ -13,7 +13,7 @@ import { NODE_TYPE_LABEL, type OneLineNode } from '../../src/core/domain/node';
 import type { FieldCheck } from '../../src/core/domain/fieldCheck';
 import { listFieldChecksForNode, createFieldCheck, deleteFieldCheck } from '../../src/core/persistence/fieldCheckStore';
 import type { Project } from '../../src/core/persistence/projectStore';
-import { NODE_TOOLS, firstInvalidNumericField, type SubTool } from './nodeTools';
+import { NODE_TOOLS, firstInvalidNumericField, subToolData, type SubTool } from './nodeTools';
 import { presentError, fmt, hasNonFiniteNumber, InputValidationError, type PresentedError } from './errorPresentation';
 import { Input, ErrorState, WARNING_STYLE, AuditModal } from './uiKit';
 import { shortNodeRef, fieldViewLink } from './nodeRef';
@@ -67,11 +67,7 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
   const childNodes = selectedNode ? nodes.filter(n => n.parentId === selectedNode.id) : [];
   const subTool = fieldCheckableSubTool(selectedNode);
 
-  const availableTools = selectedNode ? NODE_TOOLS[selectedNode.type] : [];
-  const isNamespaced = availableTools.length > 1;
-  const subData: Record<string, any> = !selectedNode || !subTool ? {}
-    : isNamespaced ? { ...subTool.defaultData, ...((selectedNode.data as any)?.[subTool.id] ?? {}) }
-    : { ...subTool.defaultData, ...(selectedNode.data as any) };
+  const subData: Record<string, any> = selectedNode && subTool ? subToolData(selectedNode, subTool) : {};
 
   useEffect(() => {
     setMeasuredDraft({});
@@ -140,6 +136,7 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
   };
 
   const removeCheck = async (id: string) => {
+    if (!window.confirm('Delete this measurement? This cannot be undone.')) return;
     await deleteFieldCheck(id);
     if (selectedNode) setFieldChecks(await listFieldChecksForNode(selectedNode.id));
   };

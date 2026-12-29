@@ -28,15 +28,15 @@ export function calcParallelConductorAmpacity(input: ParallelConductorInput): Ca
 
   const sets = requireDefined(input.parallelSets, 'parallelSets');
   if (sets < 2) {
-    // 310.10(H) applies to parallel installs; single set is out of scope for this module.
+    // 310.10(G) applies to parallel installs; single set is out of scope for this module.
   }
-  // 310.10(H): minimum 1/0 AWG for paralleling — enforced as a violation warning, not blocked.
+  // 310.10(G): minimum 1/0 AWG for paralleling — enforced as a violation warning, not blocked.
   const disallowedSmallSizes = ['14','12','10','8','6','4','3','2','1'];
   if (disallowedSmallSizes.includes(input.size)) {
     warnings.push({
       level: 'violation',
-      message: `Conductors smaller than 1/0 AWG cannot be run in parallel per 310.10(H).`,
-      codeRef: { standard: 'NEC', edition: '2023', section: '310.10(H)' },
+      message: `Conductors smaller than 1/0 AWG cannot be run in parallel per 310.10(G).`,
+      codeRef: { standard: 'NEC', edition: '2023', section: '310.10(G)' },
     });
   }
 
@@ -91,7 +91,7 @@ export function calcParallelConductorAmpacity(input: ParallelConductorInput): Ca
     assumptions: [],
     codeRefs: [
       { standard: 'NEC', edition: '2023', table: '310.16' },
-      { standard: 'NEC', edition: '2023', section: '310.10(H)' },
+      { standard: 'NEC', edition: '2023', section: '310.10(G)' },
     ],
   };
 }

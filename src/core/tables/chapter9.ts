@@ -153,6 +153,10 @@ export const TABLE_9: Table9Row[] = [
   { size: '1000', material: 'Al', rPvc: 0.023, rSteel: 0.025, xPvc: 0.037, xSteel: 0.046 },
 ];
 
+export function hasTable9Row(size: string, material: ConductorMaterial): boolean {
+  return TABLE_9.some(r => r.size === size && r.material === material);
+}
+
 export function lookupTable9(size: string, material: ConductorMaterial, conduitMagnetic: boolean): { r: number; x: number } {
   const row = TABLE_9.find(r => r.size === size && r.material === material);
   if (!row) {

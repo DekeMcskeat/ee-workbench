@@ -3,20 +3,22 @@ import { CalcResult, CalcWarning, TraceStep, ENGINE_VERSION } from '../domain/tr
 import { lookupMotorFlc, MotorVoltage } from '../tables/table430';
 
 /**
- * NEC Table 220.12 — General Lighting Loads by Occupancy (VA/ft²).
- * SOURCING NOTE: office = 3.5 VA/ft² is the widely-cited value and is used
- * here, but per the "no fabrication" policy this full occupancy table
- * should be re-verified row-by-row against the codebook before other
- * occupancy types are exposed in the UI. Only 'office' and 'warehouse'
- * (commonly cited at 0.25 VA/ft²) are populated; all others throw.
+ * NEC 2023 Table 220.42(A) — General Lighting Loads by Non-Dwelling Occupancy
+ * (VA/ft²). This was Table 220.12 through the 2020 edition.
+ * SOURCING NOTE: office 1.3 and warehouse 1.2, checked against secondary
+ * sources and the 2020-NEC-based 2022 California Electrical Code — not yet
+ * against a physical 2023 copy. Earlier versions of this file used the 2017
+ * values (3.5 / 0.25) under a 2023 label. The table's own note says these
+ * unit loads already include the 125% continuous-load multiplier.
+ * Only these two occupancies are populated; all others throw.
  */
-export const TABLE_220_12: Record<string, number> = {
-  office: 3.5,
-  warehouse_storage: 0.25,
+export const TABLE_220_42_A: Record<string, number> = {
+  office: 1.3,
+  warehouse_storage: 1.2,
 };
 
 export interface LoadCalcInput {
-  occupancy: keyof typeof TABLE_220_12;
+  occupancy: keyof typeof TABLE_220_42_A;
   areaFt2: number;
   receptacleYokeCount: number;
   miscVa: number;
@@ -36,10 +38,10 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
   const warnings: CalcWarning[] = [];
 
   const areaFt2 = requireDefined(input.areaFt2, 'areaFt2');
-  const vaPerFt2 = TABLE_220_12[input.occupancy];
+  const vaPerFt2 = TABLE_220_42_A[input.occupancy];
   if (vaPerFt2 === undefined) {
     throw new UnverifiedTableValueError(
-      'NEC Table 220.12',
+      'NEC Table 220.42(A)',
       `occupancy '${input.occupancy}'`,
       'Only office, warehouse_storage are in the verified subset. Add and verify against the codebook before use.'
     );
@@ -52,7 +54,7 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
     substitution: `${areaFt2} × ${vaPerFt2}`,
     resultValue: lightingVa,
     resultUnit: 'VA',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '220.12' }],
+    codeRefs: [{ standard: 'NEC', edition: '2023', table: '220.42(A)' }],
   });
 
   const receptacleVa = requireDefined(input.receptacleYokeCount, 'receptacleYokeCount') * 180;
@@ -90,9 +92,12 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
     trace,
     result: { lightingVa, receptacleVa, miscVa, motorVa, connectedVa },
     warnings,
-    assumptions: [],
+    assumptions: [{
+      kind: 'other',
+      text: 'General lighting uses the NEC 2023 Table 220.42(A) unit load, a minimum — use the actual connected lighting if it is higher. Per the table note, the unit load already includes the 125% continuous-load multiplier, so do not apply it to this lighting VA again. If your jurisdiction has adopted the 2017 NEC or earlier, its unit loads differ.',
+    }],
     codeRefs: [
-      { standard: 'NEC', edition: '2023', table: '220.12' },
+      { standard: 'NEC', edition: '2023', table: '220.42(A)' },
       { standard: 'NEC', edition: '2023', section: '220.14(I)' },
       { standard: 'NEC', edition: '2023', table: '430.250' },
     ],

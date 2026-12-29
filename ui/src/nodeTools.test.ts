@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NODE_TOOLS, motorChildVa, bomRowsForNode, bomRowFromTools, type RunContext, type SubTool } from './nodeTools';
+import { NODE_TOOLS, motorChildVa, bomRowsForNode, bomRowFromTools, liveBomRows, panelCircuits, resolveParentFaultCurrent, type RunContext, type SubTool } from './nodeTools';
 import type { OneLineNode } from '../../src/core/domain/node';
 import { OutOfTableRangeError } from '../../src/core/domain/errors';
 
@@ -115,7 +115,7 @@ describe('bomRowFromTools / bomRowsForNode (Schedule / bill-of-materials rollup)
       result: { imbalancePct: 12.5 },
     });
     expect(bomRowsForNode(node)).toEqual([
-      { label: 'Configuration', value: '1φ, 3-wire' },
+      { label: 'Configuration', value: '1-phase, 3-wire' },
       { label: 'Phase imbalance', value: '12.5%' },
     ]);
   });
@@ -140,5 +140,52 @@ describe('bomRowFromTools / bomRowsForNode (Schedule / bill-of-materials rollup)
   it('load spec (VA) reads from .result (wrapAsResult mirrors entered VA into the result 1:1)', () => {
     const node = fakeNode({ type: 'load', data: { va: '1500', tap: 'A' }, result: { va: 1500, tap: 'A' } });
     expect(bomRowsForNode(node)).toEqual([{ label: 'Load', value: '1500 VA' }]);
+  });
+});
+
+describe('nodes the user has not edited yet', () => {
+  it('count at the values their form shows, not as zero', () => {
+    const circuits = panelCircuits([fakeNode({ id: 'l', type: 'load', name: 'L' }), fakeNode({ id: 'm', type: 'motor', name: 'M' })]);
+    expect(circuits[0]).toMatchObject({ va: 1500, tap: 'A' });
+    expect(circuits[1]).toMatchObject({ tap: 'ABC' });
+    expect(circuits[1].va).toBeCloseTo(Math.sqrt(3) * 460 * 65, 4); // default 50 HP, 460 V
+  });
+
+  it('a load whose VA was cleared stops the panel total instead of counting as zero', () => {
+    expect(() => panelCircuits([fakeNode({ type: 'load', name: 'Pump', data: { va: '' } })])).toThrow(/Pump/);
+  });
+});
+
+describe('panelCircuits (shared by the calc and the exports)', () => {
+  it('lists loads, motors and manual rows, adding up to the calculated total', () => {
+    const children = [
+      fakeNode({ id: 'l', type: 'load', name: 'L', data: { va: '1200', tap: 'B', breakerA: '20' } }),
+      fakeNode({ id: 'm', type: 'motor', name: 'M', data: { hp: '5', voltage: '230' } }),
+    ];
+    const manualCircuits = [{ name: 'X', va: 300, tap: 'C' as const }];
+    const circuits = panelCircuits(children, manualCircuits);
+    expect(circuits.map(c => c.name)).toEqual(['L', 'M', 'X']);
+    const total = runBalance(children, { phaseConfig: '3ph_4w', manualCircuits }).result.totalVa;
+    expect(circuits.reduce((sum, c) => sum + c.va, 0)).toBeCloseTo(total, 6);
+  });
+});
+
+describe('values read from other nodes are calculated, never taken from a saved result', () => {
+  const data = { scc: { upstreamIsc: '20000', lineToLineVoltage: '480', conductorConstantC: '20000', lengthFt: '100', parallelSets: '1' } };
+
+  it('ignores a wrong fault current cached by an older engine', () => {
+    const feeder = fakeNode({ type: 'feeder', data, result: { downstreamIsc: 115 } });
+    expect(resolveParentFaultCurrent(feeder, [feeder])).toBeGreaterThan(14600);
+  });
+
+  it('offers nothing when the parent is missing an input, such as the voltage on an older saved feeder', () => {
+    const { lineToLineVoltage: _dropped, ...old } = data.scc;
+    const feeder = fakeNode({ type: 'feeder', data: { scc: old }, result: { downstreamIsc: 115 } });
+    expect(resolveParentFaultCurrent(feeder, [feeder])).toBeUndefined();
+  });
+
+  it('the Schedule shows a feeder size from current inputs, labelled AWG', () => {
+    const feeder = fakeNode({ type: 'feeder', data: { conductor: { continuousAmps: '0', noncontinuousAmps: '18', lengthFt: '10' } } });
+    expect(liveBomRows(feeder, [feeder])).toEqual([{ label: 'Conductor size', value: '12 AWG' }, { label: 'OCPD', value: '20 A' }]);
   });
 });

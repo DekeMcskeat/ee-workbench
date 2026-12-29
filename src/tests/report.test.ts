@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { bomCsv, brandName, csvBrandingHeaderLine, calcTraceCsv, type BomEntry } from '../core/report/csv';
-import { generateBomPdf, generateCalcPackagePdf } from '../core/report/pdf';
+import { generateBomPdf, generateCalcPackagePdf, toPdfText } from '../core/report/pdf';
 import { ENGINE_VERSION, type CalcResult } from '../core/domain/trace';
 
 describe('report branding (project-level firm name / license-or-contact line)', () => {
@@ -83,5 +83,29 @@ describe('generateBomPdf (project Schedule / bill-of-materials PDF)', () => {
     const entries: BomEntry[] = [{ nodeName: 'Mystery node', nodeType: 'Unknown', spec: [] }];
     const bytes = await generateBomPdf({ projectName: 'Test Project', generatedAt: new Date('2026-01-01'), entries });
     expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-');
+  });
+});
+
+describe('exports with difficult text', () => {
+  it('PDFs render symbols and scripts the built-in font lacks, instead of failing', async () => {
+    const hard = 'Z = 0.02 Ω, √3, 3φ, Łódź, 東京, line\nbreak';
+    const calc = await generateCalcPackagePdf({
+      projectName: hard, nodeName: hard, calcLabel: 'C', engineVersion: ENGINE_VERSION, generatedAt: new Date('2026-01-01'),
+      trace: [{ step: hard, substitution: hard, resultValue: 1, resultUnit: 'Ω' }], warnings: [{ level: 'info', message: hard }], assumptions: [],
+    });
+    const bom = await generateBomPdf({ projectName: hard, generatedAt: new Date('2026-01-01'), entries: [{ nodeName: hard, nodeType: 'Panel', spec: [{ label: 'x', value: hard }] }] });
+    for (const bytes of [calc, bom]) expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe('%PDF-');
+  });
+
+  it('toPdfText substitutes readable text and keeps supported characters', () => {
+    const ascii = new Set(Array.from({ length: 95 }, (_, i) => i + 32));
+    expect(toPdfText('5 Ω √3 é 東', ascii)).toBe('5 ohm sqrt3 e ?');
+  });
+
+  it('CSV text that looks like a formula is escaped; negative numbers are not', () => {
+    const csv = bomCsv([{ nodeName: '=HYPERLINK("x")', nodeType: '-5.2', spec: [] }]);
+    expect(csv).toContain("'=HYPERLINK");
+    expect(csv).toContain('-5.2');
+    expect(csv).not.toContain("'-5.2");
   });
 });

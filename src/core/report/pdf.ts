@@ -45,10 +45,33 @@ function formatCodeRef(r: CodeReference): string {
   return [r.standard, r.edition, r.table, r.section].filter(Boolean).join(' ');
 }
 
+/** Readable stand-ins for symbols the built-in PDF fonts can't draw. */
+const PDF_SUBSTITUTES: Record<string, string> = {
+  '\u03a9': 'ohm', '\u2126': 'ohm', '√': 'sqrt', 'φ': 'ph', 'Φ': 'ph', 'θ': 'theta', 'Δ': 'delta', '≤': '<=', '≥': '>=', '≈': '~', '→': '->', '−': '-',
+};
+
+/**
+ * pdf-lib's standard fonts cover WinAnsi only and THROW on anything else, so
+ * one Ω in a trace — or a non-Latin project name — would fail the whole
+ * export. Substitute what has a readable form, strip accents the font lacks,
+ * and mark the rest with "?".
+ */
+export function toPdfText(str: string, supported: ReadonlySet<number>): string {
+  const ok = (s: string) => [...s].every(ch => supported.has(ch.codePointAt(0)!));
+  return [...str.replace(/\s/g, ' ')].map(ch => {
+    if (ok(ch)) return ch;
+    if (PDF_SUBSTITUTES[ch]) return PDF_SUBSTITUTES[ch];
+    const plain = ch.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+    return plain && ok(plain) ? plain : '?';
+  }).join('');
+}
+
 class PdfWriter {
   private page!: PDFPage;
   private y = 0;
+  private supported: ReadonlySet<number>;
   constructor(private doc: PDFDocument, private font: PDFFont, private bold: PDFFont) {
+    this.supported = new Set(font.getCharacterSet());
     this.newPage();
   }
 
@@ -68,7 +91,7 @@ class PdfWriter {
     const gap = opts.gap ?? size + 4;
     const maxWidth = PAGE_W - 2 * MARGIN;
 
-    const words = str.split(' ');
+    const words = toPdfText(str, this.supported).split(' ');
     let line = '';
     const lines: string[] = [];
     for (const word of words) {
@@ -106,7 +129,7 @@ class PdfWriter {
     this.ensureSpace(size + 6);
     let x = MARGIN;
     for (const col of cols) {
-      this.page.drawText(col.text, { x, y: this.y, size, font: col.bold ? this.bold : this.font, color });
+      this.page.drawText(toPdfText(col.text, this.supported), { x, y: this.y, size, font: col.bold ? this.bold : this.font, color });
       x += col.width;
     }
     this.y -= size + 6;

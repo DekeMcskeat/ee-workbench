@@ -110,14 +110,14 @@ describe('V6: Load calc, 2000ft2 office, 120/208V 3ph, 40 receptacles, 10kVA mis
     motors: [{ hp: '3', voltage: 208, phase: 3 }],
   });
 
-  it('lighting VA', () => assertClose(out.result.lightingVa, 7000, 0.1));
+  it('lighting VA', () => assertClose(out.result.lightingVa, 2600, 0.1));
   it('receptacle VA', () => assertClose(out.result.receptacleVa, 7200, 0.1));
   // NOTE: spec text cites motor VA ~3963VA, which back-solves to the 200V FLC
   // column (11.0A), not the 208V column (10.6A) actually specified. Using the
   // correct 208V column per NEC Table 430.250: VA = sqrt(3)*208*10.6 = 3818.8
   it('motor VA (208V column, corrected from spec)', () => assertClose(out.result.motorVa, 3818.8, 0.5));
-  it('connected load note (spec cites ~28,163 VA which appears to assume the 200V FLC column; flagged, not silently matched)', () => {
-    expect(out.result.connectedVa).toBeCloseTo(28018.8, 0);
+  it('connected load: 2600 lighting (1.3 VA/ft², Table 220.42(A)) + 7200 + 10000 + 3818.8 (the ~28,163 VA in the spec used the 2017 lighting value and the 200V FLC column)', () => {
+    expect(out.result.connectedVa).toBeCloseTo(23618.8, 0);
   });
 });
 

@@ -39,7 +39,9 @@ export const TABLE_310_15_B1: TempBand[] = [
 ];
 
 export function ambientCorrectionFactor(ambientC: number, tempRating: TempRating): number {
-  const band = TABLE_310_15_B1.find(b => ambientC >= b.minC && ambientC <= b.maxC);
+  // Bands are ascending, so a fractional temperature between two of them
+  // (e.g. 30.5) takes the hotter, more conservative one.
+  const band = TABLE_310_15_B1.find(b => ambientC <= b.maxC);
   if (!band) {
     throw new OutOfTableRangeError('NEC Table 310.15(B)(1)', `ambient ${ambientC}°C exceeds tabulated range (max 85°C)`);
   }

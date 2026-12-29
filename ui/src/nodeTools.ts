@@ -16,7 +16,9 @@ import type { CalcResult, Assumption } from '../../src/core/domain/trace';
 import { ENGINE_VERSION } from '../../src/core/domain/trace';
 import type { NodeType, OneLineNode } from '../../src/core/domain/node';
 import type { FieldCheck } from '../../src/core/domain/fieldCheck';
-import { motorVoltages, tempRatings, materials } from './constants';
+import { conductorSizeLabel, conductorSizeUnit, type TempRating } from '../../src/core/tables/table310_16';
+import { motorVoltages, tempRatings, materials, occupancies } from './constants';
+import { InputValidationError, hasNonFiniteNumber } from './errorPresentation';
 
 export type FieldType = 'number' | 'text' | 'select' | 'checkbox';
 export interface FieldDef {
@@ -83,15 +85,52 @@ export interface SubTool {
    * project-wide Schedule (bill of materials) rollup — a short,
    * type-appropriate spec summary (e.g. a transformer's kVA/voltage, a
    * feeder's chosen size/OCPD). Only one sub-tool per node type should
-   * declare this. Takes the node's already-persisted `data`/`result` — the
-   * rollup never re-invokes a calc function — so implementations must
-   * tolerate `result` being null (nothing computed yet) or belonging to a
-   * different sub-tool of the same node (this app caches only the most
-   * recently *viewed* sub-tool's result per node, not one slot per
-   * sub-tool) by checking for the specific fields they expect rather than
-   * assuming shape.
+   * declare this. `result` is null when this sub-tool can't currently
+   * calculate (e.g. a blank input), so implementations must check for the
+   * specific fields they expect rather than assuming shape.
    */
   bomRow?: (ctx: { data: Record<string, any>; result: any }) => BomRow[];
+}
+
+/**
+ * A sub-tool's inputs for a node: its defaults overlaid with whatever the user
+ * saved. A node the user never edited has empty `data` but its form SHOWS the
+ * defaults, so anything reading a node (its parent panel included) must go
+ * through this, or it will disagree with what is on screen.
+ */
+export function subToolData(node: OneLineNode, tool: SubTool): Record<string, any> {
+  const raw = node.data as Record<string, any> | undefined;
+  const saved = NODE_TOOLS[node.type].length > 1 ? raw?.[tool.id] : raw;
+  return { ...tool.defaultData, ...(saved ?? {}) };
+}
+
+/** Runs a sub-tool on a node's current inputs. Throws a user-presentable error if it can't calculate. */
+export function runSubTool(tool: SubTool, node: OneLineNode, nodes: OneLineNode[]): CalcResult<any> {
+  const data = subToolData(node, tool);
+  if (!tool.custom) {
+    const missing = firstInvalidNumericField(tool.fields, data);
+    if (missing) throw new InputValidationError(`Enter a value for "${missing}" to calculate.`);
+  }
+  const out = tool.run(data, {
+    node, parent: nodes.find(n => n.id === node.parentId) ?? null, children: nodes.filter(n => n.parentId === node.id),
+  });
+  if (hasNonFiniteNumber(out.result)) {
+    throw new InputValidationError('One of the fields above (often a value left at zero) makes this calculation undefined — check for a 0 that should be a real value, such as a voltage or length.');
+  }
+  return out;
+}
+
+/** The circuits on a panel: linked Load and Motor children, then manual rows. Used by the calc, the on-screen table and every export, so they can't drift apart. */
+export function panelCircuits(children: OneLineNode[], manualCircuits: PanelCircuit[] = []): PanelCircuit[] {
+  const loads = children.filter(c => c.type === 'load').map((c): PanelCircuit => {
+    const d = subToolData(c, loadBranchTool);
+    if (d.va === '' || d.va === null || !Number.isFinite(+d.va)) throw new InputValidationError(`Enter a VA for "${c.name}" — this panel's totals would be wrong without it.`);
+    return { name: c.name, va: +d.va, tap: d.tap as PanelPhaseTap, breakerA: d.breakerA ? +d.breakerA : undefined };
+  });
+  // Motors are 3-phase everywhere in this UI, so they always span all three
+  // legs rather than taking a user-chosen tap — see motorChildVa.
+  const motors = children.filter(c => c.type === 'motor').map((c): PanelCircuit => ({ name: c.name, va: motorChildVa(c), tap: 'ABC' }));
+  return [...loads, ...motors, ...manualCircuits];
 }
 
 /** Wraps plain entered/derived values into a CalcResult so every node type — even ones with no real "calculation" — shares the same audit-trail UI. */
@@ -136,21 +175,28 @@ export function firstInvalidNumericField(fields: FieldDef[], data: Record<string
  * verified Table 430.250 subset — same as every other table lookup here.
  */
 export function motorChildVa(node: OneLineNode): number {
-  const d = node.data as any;
+  const d = subToolData(node, motorTool);
   const voltage = +d.voltage as MotorVoltage;
   const flc = lookupMotorFlc(d.hp, voltage);
   return Math.sqrt(3) * voltage * flc;
 }
 
-/** Looks in a node's cached result for a value usable as an upstream available fault current. */
-export function resolveParentFaultCurrent(parent: OneLineNode | null): number | undefined {
-  const r = parent?.result as Record<string, any> | undefined;
-  if (!r) return undefined;
-  if (typeof r.availableFaultCurrentA === 'number') return r.availableFaultCurrentA; // utility source
-  if (typeof r.secondaryAvailableFaultCurrent === 'number') return r.secondaryAvailableFaultCurrent; // transformer
-  if (typeof r.downstreamIscWithMotorContribution === 'number') return r.downstreamIscWithMotorContribution; // upstream feeder SCC
-  if (typeof r.downstreamIsc === 'number') return r.downstreamIsc; // upstream feeder SCC
-  return undefined;
+/**
+ * Fault current available from a node, for its children to pull. Calculated
+ * from the parent's current inputs, never read from its saved `.result`: that
+ * may be out of date, come from an older engine with a formula bug, or belong
+ * to the feeder's other tab. Undefined if the parent can't calculate it yet.
+ */
+export function resolveParentFaultCurrent(parent: OneLineNode | null, nodes: OneLineNode[]): number | undefined {
+  if (!parent) return undefined;
+  const tool = parent.type === 'utility' ? utilityTool : parent.type === 'transformer' ? transformerTool : parent.type === 'feeder' ? feederSccTool : null;
+  if (!tool) return undefined;
+  try {
+    const r = runSubTool(tool, parent, nodes).result;
+    return r.availableFaultCurrentA ?? r.secondaryAvailableFaultCurrent ?? r.downstreamIscWithMotorContribution ?? r.downstreamIsc;
+  } catch {
+    return undefined;
+  }
 }
 
 const utilityTool: SubTool = {
@@ -196,10 +242,10 @@ const transformerTool: SubTool = {
 };
 
 const panelLoadTool: SubTool = {
-  id: 'load', label: 'Load calc', eyebrow: 'TABLE 220.12 · 220.14(I) · 430.250', blurb: "This panel's own connected load (lighting, receptacles, misc., one motor).",
+  id: 'load', label: 'Load calc', eyebrow: 'TABLE 220.42(A) · 220.14(I) · 430.250', blurb: "This panel's own connected load (lighting, receptacles, misc., one motor).",
   defaultData: { occupancy: 'office', areaFt2: '2000', receptacleYokeCount: '40', miscVa: '10000', includeMotor: false, motorHp: '3', motorVoltage: '208' },
   fields: [
-    { key: 'occupancy', label: 'Occupancy (220.12)', type: 'select', options: [{ value: 'office', label: 'Office (3.5 VA/ft²)' }, { value: 'warehouse_storage', label: 'Warehouse / storage (0.25 VA/ft²)' }] },
+    { key: 'occupancy', label: 'Occupancy (220.42(A))', type: 'select', options: occupancies },
     { key: 'areaFt2', label: 'Floor area', type: 'number', suffix: 'ft²' },
     { key: 'receptacleYokeCount', label: 'Receptacle yokes', type: 'number' },
     { key: 'miscVa', label: 'Misc. equipment load', type: 'number', suffix: 'VA' },
@@ -209,7 +255,7 @@ const panelLoadTool: SubTool = {
   ],
   run: (data) => calcLoad({
     occupancy: data.occupancy, areaFt2: +data.areaFt2, receptacleYokeCount: +data.receptacleYokeCount, miscVa: +data.miscVa,
-    motors: data.includeMotor ? [{ hp: data.motorHp, voltage: +data.motorVoltage, phase: 3 }] : [],
+    motors: data.includeMotor ? [{ hp: data.motorHp, voltage: +data.motorVoltage as MotorVoltage, phase: 3 }] : [],
   }),
   metric: (r) => ({ value: (r.connectedVa / 1000).toFixed(2), unit: 'kVA', label: 'connected load' }),
   rows: (r) => [{ label: 'Lighting', value: `${r.lightingVa.toFixed(0)} VA` }, { label: 'Receptacles', value: `${r.receptacleVa.toFixed(0)} VA` }, { label: 'Misc.', value: `${r.miscVa.toFixed(0)} VA` }, { label: 'Motor', value: `${r.motorVa.toFixed(0)} VA` }],
@@ -221,27 +267,12 @@ const panelBalanceTool: SubTool = {
   fields: [],
   custom: true,
   run: (data, ctx) => {
-    const loadRows: PanelCircuit[] = ctx.children.filter(c => c.type === 'load').map(c => ({
-      name: c.name, va: Number((c.data as any).va) || 0, tap: ((c.data as any).tap as PanelPhaseTap) || 'A',
-      breakerA: (c.data as any).breakerA ? Number((c.data as any).breakerA) : undefined,
-    }));
-    // Motors are 3-phase everywhere in this UI, so they always span all
-    // three legs ('ABC') rather than taking a user-chosen tap like a Load
-    // node — see motorChildVa's doc comment for the VA sourcing.
-    const motorRows: PanelCircuit[] = ctx.children.filter(c => c.type === 'motor').map(c => ({
-      name: c.name, va: motorChildVa(c), tap: 'ABC' as PanelPhaseTap,
-    }));
-    const manual: PanelCircuit[] = (data.manualCircuits ?? []) as PanelCircuit[];
-    return calcPanelBalance({ phaseConfig: data.phaseConfig, circuits: [...loadRows, ...motorRows, ...manual] });
+    return calcPanelBalance({ phaseConfig: data.phaseConfig, circuits: panelCircuits(ctx.children, data.manualCircuits) });
   },
   metric: (r) => ({ value: r.imbalancePct.toFixed(1), unit: '%', label: 'phase imbalance', danger: r.imbalancePct > 20 }),
   rows: (r) => [{ label: 'Phase A', value: `${r.phaseVa.A.toFixed(0)} VA` }, { label: 'Phase B', value: `${r.phaseVa.B.toFixed(0)} VA` }, { label: 'Phase C', value: `${r.phaseVa.C.toFixed(0)} VA` }],
-  // phaseConfig is a design input (always available); imbalancePct is a
-  // computed result that may be stale/absent if the node's cached .result
-  // currently belongs to this panel's other sub-tool (Load calc) instead —
-  // see the SubTool.bomRow doc comment.
   bomRow: ({ data, result }) => [
-    { label: 'Configuration', value: data.phaseConfig === '1ph_3w' ? '1φ, 3-wire' : '3φ, 4-wire' },
+    { label: 'Configuration', value: data.phaseConfig === '1ph_3w' ? '1-phase, 3-wire' : '3-phase, 4-wire' },
     { label: 'Phase imbalance', value: typeof result?.imbalancePct === 'number' ? `${result.imbalancePct.toFixed(1)}%` : 'not yet calculated' },
   ],
   fieldCheck: {
@@ -276,15 +307,15 @@ const feederConductorTool: SubTool = {
   ],
   run: (data) => sizeConductor({
     continuousAmps: +data.continuousAmps, noncontinuousAmps: +data.noncontinuousAmps, material: data.material,
-    insulationRatedTemp: +data.insulationRatedTemp, terminationTempRating: +data.terminationTempRating,
+    insulationRatedTemp: +data.insulationRatedTemp as TempRating, terminationTempRating: +data.terminationTempRating as TempRating,
     ambientTempC: +data.ambientTempC, cccCount: +data.cccCount, targetPctVd: +data.targetPctVd, phase: data.phase,
     lengthFt: +data.lengthFt, conduitMagnetic: data.conduitMagnetic === 'true', powerFactor: +data.powerFactor,
     nominalVoltage: +data.nominalVoltage, conductorOperatingTempC: +data.conductorOperatingTempC, parallelSets: +data.parallelSets,
   }),
-  metric: (r) => ({ value: r.chosenSize, unit: +r.chosenSize > 4 ? 'kcmil' : 'AWG', label: `chosen size · ${r.iterations} iteration${r.iterations === 1 ? '' : 's'}` }),
-  rows: (r) => [{ label: 'Design current', value: `${r.designCurrent.toFixed(1)} A` }, { label: 'Final ampacity', value: `${r.finalAmpacity.toFixed(1)} A` }, { label: '%VD (exact)', value: `${r.pctVdExact.toFixed(2)}%` }, { label: 'EGC size', value: r.egcSize }, { label: 'OCPD', value: `${r.ocpdSize} A` }],
+  metric: (r) => ({ value: r.chosenSize, unit: conductorSizeUnit(r.chosenSize), label: `chosen size · ${r.iterations} iteration${r.iterations === 1 ? '' : 's'}` }),
+  rows: (r) => [{ label: 'Design current', value: `${r.designCurrent.toFixed(1)} A` }, { label: 'Ampacity (per set)', value: `${r.finalAmpacity.toFixed(1)} A` }, { label: '%VD (exact)', value: `${r.pctVdExact.toFixed(2)}%` }, { label: 'EGC size', value: conductorSizeLabel(r.egcSize) }, { label: 'OCPD', value: `${r.ocpdSize} A` }],
   bomRow: ({ result }) => [
-    { label: 'Conductor size', value: typeof result?.chosenSize === 'string' ? `${result.chosenSize} ${+result.chosenSize > 4 ? 'kcmil' : 'AWG'}` : 'not yet calculated' },
+    { label: 'Conductor size', value: typeof result?.chosenSize === 'string' ? conductorSizeLabel(result.chosenSize) : 'not yet calculated' },
     { label: 'OCPD', value: typeof result?.ocpdSize === 'number' ? `${result.ocpdSize} A` : 'not yet calculated' },
   ],
   fieldCheck: {
@@ -295,28 +326,31 @@ const feederConductorTool: SubTool = {
 
 const feederSccTool: SubTool = {
   id: 'scc', label: 'Fault current', eyebrow: 'POINT-TO-POINT METHOD', blurb: 'Downstream available fault current at the far end of this feeder, and an interrupting-rating check.',
-  defaultData: { upstreamIsc: '20000', conductorConstantC: '', lengthFt: '100', parallelSets: '1', includeMotorContribution: false, totalMotorFla: '0', deviceInterruptingRating: '' },
+  defaultData: { upstreamIsc: '20000', lineToLineVoltage: '', conductorConstantC: '', lengthFt: '100', parallelSets: '1', includeMotorContribution: false, totalMotorFla: '0', deviceInterruptingRating: '' },
   fields: [
     { key: 'upstreamIsc', label: 'Upstream available fault current', type: 'number', suffix: 'A', pull: 'faultCurrent' },
+    { key: 'lineToLineVoltage', label: 'System voltage (line-to-line)', type: 'number', suffix: 'V' },
     { key: 'conductorConstantC', label: 'Conductor constant C (from a verified point-to-point table, e.g. Bussmann SPD)', type: 'number' },
     { key: 'lengthFt', label: 'One-way length', type: 'number', suffix: 'ft' },
     { key: 'parallelSets', label: 'Parallel sets', type: 'number' },
     { key: 'includeMotorContribution', label: 'Include motor contribution (4x FLA, engineering approximation)', type: 'checkbox', span2: true },
     { key: 'totalMotorFla', label: 'Total downstream motor FLA', type: 'number', suffix: 'A', showIf: (d) => d.includeMotorContribution },
-    { key: 'deviceInterruptingRating', label: 'Device interrupting rating (optional check)', type: 'number', suffix: 'A' },
+    { key: 'deviceInterruptingRating', label: 'Device interrupting rating (optional check)', type: 'number', suffix: 'A', optional: true },
   ],
   run: (data) => {
     if (!data.conductorConstantC) {
       throw new Error('Enter a verified point-to-point conductor constant C for this size/material — this build does not fabricate a default (see README: transformer.ts C-value gap). Common references: IEEE/Bussmann point-to-point method tables.');
     }
     const out = calcDownstreamScc({
-      upstreamIsc: +data.upstreamIsc, lengthFt: +data.lengthFt,
+      upstreamIsc: +data.upstreamIsc, lengthFt: +data.lengthFt, lineToLineVoltage: +data.lineToLineVoltage,
       conductorConstantC: +data.conductorConstantC, parallelSets: +data.parallelSets,
       includeMotorContribution: data.includeMotorContribution ? { totalMotorFla: +data.totalMotorFla } : undefined,
     });
     if (data.deviceInterruptingRating) {
       const isc = out.result.downstreamIscWithMotorContribution ?? out.result.downstreamIsc;
       out.warnings.push(...checkInterruptingRating(isc, +data.deviceInterruptingRating));
+    } else {
+      out.warnings.push({ level: 'info', message: 'No device interrupting rating was entered, so its adequacy has NOT been checked.' });
     }
     return out;
   },
@@ -344,7 +378,7 @@ const motorTool: SubTool = {
     { key: 'parallelSets', label: 'Parallel sets', type: 'number' },
   ],
   run: (data) => calcMotorStarting({
-    hp: data.hp, voltage: +data.voltage, phase: 3,
+    hp: data.hp, voltage: +data.voltage as MotorVoltage, phase: 3,
     nameplateLra: data.lraSource === 'nameplate' ? +data.nameplateLra : undefined,
     nemaDesignLetter: data.lraSource === 'nameplate' ? undefined : data.nemaDesignLetter,
     startingMethod: data.startingMethod,
@@ -410,13 +444,15 @@ export function bomRowFromTools(tools: SubTool[], rawData: Record<string, unknow
   }
 }
 
-/**
- * A node's Schedule (bill of materials) row — the sub-tool that declares
- * `bomRow` for this node type, run against the node's already-persisted
- * data/result (never recomputed). Returns `[]` for a node type with no
- * `bomRow`-declaring sub-tool, so the Schedule view can show a graceful
- * placeholder instead of a blank crash.
- */
+/** A node's Schedule (bill of materials) row for a given result. Returns `[]` for a node type with no `bomRow`-declaring sub-tool. */
 export function bomRowsForNode(node: OneLineNode): BomRow[] {
   return bomRowFromTools(NODE_TOOLS[node.type], node.data as any, node.result);
+}
+
+/** A node's Schedule row, calculated from current inputs so it can't show an outdated size or imbalance. */
+export function liveBomRows(node: OneLineNode, nodes: OneLineNode[]): BomRow[] {
+  const tool = NODE_TOOLS[node.type].find(t => t.bomRow);
+  let result: any = null;
+  try { if (tool) result = runSubTool(tool, node, nodes).result; } catch { /* shown as "not yet calculated" */ }
+  return bomRowsForNode({ ...node, result });
 }

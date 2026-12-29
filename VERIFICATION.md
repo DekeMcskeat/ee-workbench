@@ -56,24 +56,22 @@ entry, suggesting a copy/paste slip). Corrected in `table430.ts`.
 | 11 | Ch.9 Table 5 — THHN conductor areas | `chapter9.ts` | ✅ exact match | ✅ exact match vs. 2017 text |
 | 12 | Ch.9 Table 9 — AC resistance/reactance | `chapter9.ts` | ⚠️ spot-checked only — lower confidence, more decimal precision than reliably recalled | ✅ **resolved**: the earlier `0.69` reading was a column mix-up, not a transcription error — `0.69` is the table's "Effective Z at 0.85 PF, Uncoated Copper, PVC Conduit" column, a different quantity from AC resistance. `0.78` is confirmed correct for 8 AWG Cu resistance (`rPvc`/`rSteel`) against the 2017 text. |
 
-## Formula check completed 2026-09-15 — point-to-point fault current method (`calcDownstreamScc`)
+## Formula check — point-to-point fault current method (`calcDownstreamScc`)
 
-This isn't a table-transcription check (`calcDownstreamScc` in
-`src/core/calc/transformer.ts` doesn't use an NEC table at all — it's an
-IEEE/Bussmann fault-current *method*), but the same "confirm before trusting"
-standard applies since it feeds fault-current results directly.
+**Correction (engine 0.4.0).** The 2026-09-15 check recorded here concluded that
+line-to-line voltage is not part of the formula, and engine 0.3.1 removed it.
+That was wrong. Eaton/Bussmann's published three-phase method is
 
-Found and fixed one real formula bug: the `f`-factor was dividing by
-`lineToLineVoltage` in addition to the conductor constant `C`. The standard
-published Point-to-Point Method (Cooper Bussmann SPD handbook; same shape in
-IEEE Std 241/242 and other manufacturers' application guides) is
-`f = (1.73 x L x I) / (C x N)` — voltage is already encoded in how the
-C-value tables are derived and does not reappear as a separate divisor. The
-extra voltage term made feeders look like they attenuate available fault
-current far less than they actually do (non-conservative for an
-interrupting-rating check). Corrected in `transformer.ts`; the now-unused
-`lineToLineVoltage` input was removed from `DownstreamSccInput` and from the
-UI's Fault Current tool (`ui/src/nodeTools.ts`).
+    f = (1.732 x L x I) / (C x n x E_L-L)      M = 1 / (1 + f)
+
+https://www.eaton.com/content/dam/eaton/products/electrical-circuit-protection/fuses/solution-center/bus-ele-tech-lib-short-circuit-current-calculations.pdf
+
+Without the voltage, `f` is too large by a factor of the system voltage, so the
+app reported far too little fault current (about 115 A instead of 14,700 A for
+20 kA, 100 ft, C = 20,000 at 480 V) and passed devices with inadequate
+interrupting ratings. **Redo any fault-current or interrupting-rating check made
+with engine 0.3.1.** Two of the published worked examples (f = 0.4050 and
+0.0349) are now tests in `transformer.test.ts`.
 
 The conductor constant `C` itself is unchanged: it remains a required,
 explicitly-sourced user input, not a table this app embeds — published
@@ -110,7 +108,10 @@ table coverage, not a gap in this pass.
 
 - NEC Table 430.251 does not exist as a real citation (already correctly
   handled — LRA is resolved via nameplate/code-letter/design-letter instead).
-- Table 220.12 — only `office` and `warehouse_storage` populated.
+- Table 220.42(A) — only `office` (1.3) and `warehouse_storage` (1.2) populated.
+  These replaced the 2017 values (3.5 / 0.25), which had been labelled 2023.
+  Checked against secondary sources only: confirm against a 2023 codebook.
+- Table 240.6(A) — the 10 A rating added in the 2023 edition is not included.
 - Chapter 9 Table 9 sizes/materials outside the current 14 AWG–1000 kcmil
   Cu/Al range, if any additional sizes are ever needed.
 - Table 430.250's unity-power-factor column for *synchronous* motors

@@ -3,6 +3,10 @@ import type { PanelCircuit, PanelBalanceResult } from '../calc/panelBalance';
 import type { FieldCheckHistoryRow } from '../calc/fieldVariance';
 import type { CalcResult } from '../domain/trace';
 
+/** Names and notes are free text: prefix any that a spreadsheet would run as a formula. Plain negative numbers are left alone. */
+const FORMULA_LIKE = /^[=+@\t\r]|^-(?![\d.]+$)/;
+const toCsv = (rows: object[]) => Papa.unparse(rows, { escapeFormulae: FORMULA_LIKE });
+
 export function panelScheduleCsv(circuits: PanelCircuit[], balance: PanelBalanceResult, branding?: ReportBranding): string {
   const rows: Record<string, string | number>[] = circuits.map((c, i) => ({
     'Ckt #': i + 1,
@@ -13,7 +17,7 @@ export function panelScheduleCsv(circuits: PanelCircuit[], balance: PanelBalance
   }));
   rows.push({ 'Ckt #': '', Description: 'TOTALS', VA: balance.totalVa, 'Phase tap': `A=${balance.phaseVa.A.toFixed(0)} B=${balance.phaseVa.B.toFixed(0)} C=${balance.phaseVa.C.toFixed(0)}`, 'Breaker (A)': '' });
   rows.push({ 'Ckt #': '', Description: 'Imbalance', VA: '', 'Phase tap': `${balance.imbalancePct.toFixed(1)}%`, 'Breaker (A)': '' });
-  return `${csvBrandingHeaderLine(branding)}\n${Papa.unparse(rows)}`;
+  return `${csvBrandingHeaderLine(branding)}\n${toCsv(rows)}`;
 }
 
 /** One "section" of an export — appended below the primary CSV table, not shipped as a separate file/report type. */
@@ -27,7 +31,7 @@ export function fieldCheckHistoryCsv(rows: FieldCheckHistoryRow[]): string {
     Flag: r.warningLevel ?? '',
     Note: r.note ?? '',
   }));
-  return `FIELD VERIFICATION HISTORY\n${Papa.unparse(table)}`;
+  return `FIELD VERIFICATION HISTORY\n${toCsv(table)}`;
 }
 
 /**
@@ -67,7 +71,7 @@ export function bomCsv(entries: BomEntry[], branding?: ReportBranding): string {
     Type: e.nodeType,
     Spec: e.spec.map(s => `${s.label}: ${s.value}`).join('; '),
   }));
-  return `${csvBrandingHeaderLine(branding)}\n${Papa.unparse(rows)}`;
+  return `${csvBrandingHeaderLine(branding)}\n${toCsv(rows)}`;
 }
 
 export function calcTraceCsv(result: CalcResult<unknown>, branding?: ReportBranding): string {
@@ -80,5 +84,5 @@ export function calcTraceCsv(result: CalcResult<unknown>, branding?: ReportBrand
     Unit: s.resultUnit ?? '',
     'Code refs': (s.codeRefs ?? []).map(r => [r.standard, r.edition, r.table, r.section].filter(Boolean).join(' ')).join('; '),
   }));
-  return `${csvBrandingHeaderLine(branding)}\n${Papa.unparse(rows)}`;
+  return `${csvBrandingHeaderLine(branding)}\n${toCsv(rows)}`;
 }

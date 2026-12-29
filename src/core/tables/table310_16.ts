@@ -71,6 +71,21 @@ export const TABLE_310_16_2023: AmpacityRow[] = [
   { size: '2000',cu: { 60: 555, 75: 665, 90: 750 }, al: { 60: 470, 75: 560, 90: 630 } },
 ];
 
+/** False where the table has no entry for this material (e.g. 14 AWG aluminum, stored as 0). */
+export function hasAmpacity(size: string, material: ConductorMaterial): boolean {
+  const row = TABLE_310_16_2023.find(r => r.size === size);
+  return !!row && (material === 'Cu' ? row.cu : row.al)[75] > 0;
+}
+
+/** AWG up to 4/0, kcmil from 250 up. A plain "> 4" test would call 14 AWG "14 kcmil". */
+export function conductorSizeUnit(size: string): 'AWG' | 'kcmil' {
+  return Number(size) >= 250 ? 'kcmil' : 'AWG';
+}
+
+export function conductorSizeLabel(size: string): string {
+  return `${size} ${conductorSizeUnit(size)}`;
+}
+
 /** Ordered sizes for the "upsize and repeat" iteration in conductor sizing. */
 export const SIZE_ORDER = TABLE_310_16_2023.map(r => r.size);
 
@@ -81,7 +96,7 @@ export function lookupAmpacity(
 ): number {
   const row = TABLE_310_16_2023.find(r => r.size === size);
   if (!row) {
-    throw new OutOfTableRangeError('NEC Table 310.16', `size '${size}' not found (smallest=14 AWG, largest=1000 kcmil)`);
+    throw new OutOfTableRangeError('NEC Table 310.16', `size '${size}' not found (smallest=14 AWG, largest=2000 kcmil)`);
   }
   const val = material === 'Cu' ? row.cu[tempRating] : row.al[tempRating];
   if (val === 0) {
@@ -94,7 +109,7 @@ export function nextSizeUp(currentSize: string): string {
   const idx = SIZE_ORDER.indexOf(currentSize);
   if (idx === -1) throw new OutOfTableRangeError('NEC Table 310.16', `size '${currentSize}' not found for upsize`);
   if (idx === SIZE_ORDER.length - 1) {
-    throw new OutOfTableRangeError('NEC Table 310.16', `already at largest tabulated size (1000 kcmil) — parallel conductors required`);
+    throw new OutOfTableRangeError('NEC Table 310.16', `already at largest tabulated size (2000 kcmil) — parallel conductors required`);
   }
   return SIZE_ORDER[idx + 1];
 }

@@ -10,7 +10,8 @@ verified, the code throws instead of guessing.
 ## Opening in VS Code
 
 1. Unzip this folder and open it in VS Code (`File > Open Folder…`).
-2. Open a terminal in VS Code (`` Ctrl+` ``) and install dependencies:
+2. With Node.js 22.12 or newer, open a terminal in VS Code (`` Ctrl+` ``) and
+   install dependencies:
    ```bash
    npm install
    ```
@@ -42,8 +43,8 @@ ee-workbench/
 │   │   │   ├── voltageDrop.ts        exact + K-factor %VD, two methods cross-checked
 │   │   │   ├── conductorSizing.ts    iterative ampacity + VD sizing, OCPD, EGC (250.122)
 │   │   │   ├── conduitFill.ts        Chapter 9 Table 1/4/5 fill % check
-│   │   │   ├── loadCalc.ts           Table 220.12 lighting + receptacle + motor VA
-│   │   │   ├── parallelConductors.ts parallel-set ampacity, 310.10(H) min-size check
+│   │   │   ├── loadCalc.ts           Table 220.42(A) lighting + receptacle + motor VA
+│   │   │   ├── parallelConductors.ts parallel-set ampacity, 310.10(G) min-size check
 │   │   │   ├── transformer.ts        FLA, point-to-point SCC, interrupting-rating check
 │   │   │   ├── pfCorrection.ts       capacitor kVAR sizing + harmonic resonance flag
 │   │   │   ├── motorStarting.ts      LRA resolution, starting current, terminal/bus voltage dip
@@ -88,7 +89,7 @@ ee-workbench/
 │   └── errorPresentation.ts  classifies thrown errors into input/coverage/domain/unverified for display
 ├── package.json
 ├── tsconfig.json
-├── vitest.config.ts
+├── vitest.config.mts
 └── .vscode/   (settings, launch config, extension recommendations)
 ```
 
@@ -119,14 +120,16 @@ progress toward verifying every table against the physical NFPA 70 text.
   Workbench's voltage drop, conductor sizing, and motor starting tools, and
   the one-line Feeder and Motor node types. Sizes outside 14 AWG-1000 kcmil
   still throw `UnverifiedTableValueError` rather than extrapolating.
-- **NEC Table 220.12 (general lighting loads)** only has `office` and
+- **NEC Table 220.42(A) (general lighting loads; Table 220.12 before the 2023
+  edition)** only has `office` and
   `warehouse_storage` populated; other occupancy types throw until verified.
 - **NEC Table 310.16 (ampacities)** now extends through 2000 kcmil (700, 800,
   900, 1250, 1500, 1750, 2000 kcmil added 2026-09-15, Cu and Al, all three
   temp ratings). Chapter 9 Table 9 (voltage-drop R/X data) genuinely does not
   extend past 1000 kcmil in the NEC itself, so voltage-drop-dependent tools
-  (`calcVoltageDrop`, `sizeConductor`, `calcMotorStarting`) still correctly
-  throw `UnverifiedTableValueError` above 1000 kcmil — that's expected NEC
+  (`calcVoltageDrop`, `calcMotorStarting`) still correctly throw
+  `UnverifiedTableValueError` above 1000 kcmil, and `sizeConductor` asks for
+  parallel sets; it also steps over 700/800/900 kcmil, which Table 9 omits — that's expected NEC
   table coverage, not a bug. See `VERIFICATION.md`.
 - **NEC Table 430.250 (motor FLC)** now extends through 500 HP (125-500 HP
   added 2026-09-15, 460/575V only — 200/208/230V are dashed/not rated in the
@@ -144,12 +147,10 @@ progress toward verifying every table against the physical NFPA 70 text.
   against the physical NFPA 70 codebook. Surface this in any UI that displays
   table-derived values.
 - `core/calc/transformer.ts`'s `calcDownstreamScc` implements the standard
-  Bussmann SPD / IEEE 241-242 "point-to-point method" (`f = 1.73 x L x I /
-  (C x N)`, `M = 1/(1+f)`). This formula shape is now confirmed — an earlier
-  version also divided `f` by line-to-line voltage, which isn't part of the
-  published method and understated how much a feeder attenuates fault
-  current; that bug is fixed and the unused `lineToLineVoltage` input
-  removed (see `VERIFICATION.md`). The conductor constant `C` itself
+  Eaton/Bussmann "point-to-point method" (`f = 1.732 x L x I /
+  (C x n x E_L-L)`, `M = 1/(1+f)`). Engine 0.3.1 wrongly dropped the voltage
+  term and reported far too little fault current; **discard any fault-current
+  result it produced** (see `VERIFICATION.md`). The conductor constant `C` itself
   remains a required, explicitly-sourced **user input** by design — its
   reference tables (by conductor size/material/conduit) are proprietary
   Bussmann-style data, not NEC text, so this app does not embed them; the
@@ -189,7 +190,7 @@ explicit `assumptions` — so nothing in the final number is unaccounted for.
     (`calcPanelBalance`), and lets you edit a Load child's phase tap directly
     from the parent's table.
   - A Feeder or Motor's "available fault current" field can pull its value
-    from the parent Transformer/Utility/Feeder's last computed result
+    from the parent Transformer/Utility/Feeder, calculated from its current inputs
     (`resolveParentFaultCurrent`), rather than being re-typed by hand.
   - A Feeder's Fault Current tab wires `calcDownstreamScc` +
     `checkInterruptingRating` into the UI (previously kernel-only).
@@ -215,11 +216,9 @@ explicit `assumptions` — so nothing in the final number is unaccounted for.
   state every other view uses, so it updates as the project changes with no
   separate fetch or cache. Each node type declares its own spec shape via an
   optional `SubTool.bomRow()` in `nodeTools.ts` rather than the rollup
-  special-casing node types; a computed spec (conductor size, OCPD,
-  imbalance%) reads from the node's already-cached `.result` and shows "not
-  yet calculated" — never a fabricated number — when that result is missing
-  or belongs to the node's other sub-tool (this app caches only the most
-  recently *viewed* sub-tool's result per node, not one slot per sub-tool).
+  special-casing node types. Computed specs are calculated from current inputs
+  and show "not yet calculated" — never a fabricated number — when an input is
+  missing.
   Exports to PDF (`generateBomPdf`) or CSV (`bomCsv`).
 
 Every result panel, in every view, links to an audit modal showing the full
@@ -249,6 +248,10 @@ via `+value`, not `NaN`, so this catches a class of bug the kernel's own
 non-finite numbers (`NaN`/`Infinity`, e.g. from a divide-by-zero) before
 being shown — either case degrades to the same friendly "input" message
 instead of ever rendering literal "NaN%" or "Infinity%" text.
+
+**Backups:** projects live only in the browser's IndexedDB. The Projects panel
+can download one as JSON and import it as a new project
+(`core/persistence/projectBackup.ts`).
 
 ## Field verification
 
