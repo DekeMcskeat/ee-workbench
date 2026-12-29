@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle, ArrowUpRight, BookOpen, Cable, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck, FileDown, FileText,
-  Gauge, Layers3, Lightbulb, Menu, Moon, Network, PanelLeftClose, Pencil, Plug, Plus, RotateCw,
-  Settings2, Sparkles, Activity, Sun, Table2, Trash2, Upload, Zap, Building2, X,
+  ChevronDown, ChevronRight, FileDown, Moon, Pencil, Plus, Sun, Trash2, Upload, X,
 } from 'lucide-react';
 import { calcVoltageDrop } from '../../src/core/calc/voltageDrop';
 import { calcConduitFill } from '../../src/core/calc/conduitFill';
@@ -17,7 +15,7 @@ import { ALLOWED_CHILDREN, NODE_TYPE_LABEL, type NodeType, type OneLineNode } fr
 import { listNodesForProject, createNode, updateNodeData, updateNodeResult, renameNode as renameNodeStore, deleteNode as deleteNodeStore } from '../../src/core/persistence/nodeStore';
 import { exportProjectBackup, importProjectBackup } from '../../src/core/persistence/projectBackup';
 import { conductorSizeLabel, conductorSizeUnit } from '../../src/core/tables/table310_16';
-import { NODE_TOOLS, resolveParentFaultCurrent, motorChildVa, liveBomRows, panelCircuits, runSubTool, subToolData, type FieldDef, type SubTool } from './nodeTools';
+import { NODE_TOOLS, lraSourceLabel, resolveParentFaultCurrent, motorChildVa, liveBomRows, panelCircuits, runSubTool, subToolData, type FieldDef, type SubTool } from './nodeTools';
 import { resultStatus } from './resultStatus';
 import type { PanelCircuit } from '../../src/core/calc/panelBalance';
 import { panelScheduleCsv, calcTraceCsv, fieldCheckHistoryCsv, bomCsv, type BomEntry } from '../../src/core/report/csv';
@@ -27,22 +25,28 @@ import { sizes, allSizes, motorVoltages, tempRatings, materials, occupancies, ra
 import { presentError, fmt, hasNonFiniteNumber, InputValidationError, type PresentedError } from './errorPresentation';
 import { Input, Select, downloadBlob, ErrorState, WARNING_STYLE, AuditModal } from './uiKit';
 import { FieldView } from './FieldView';
+import { NodeSymbol } from './symbols';
 import { fieldViewHash, shortNodeRef, parseFieldViewHash, findNodeByShortRef } from './nodeRef';
 
 type Tool = 'voltage' | 'conduit' | 'conductor' | 'load' | 'transformer' | 'pf' | 'motor';
 type View = 'workbench' | 'oneline' | 'field' | 'schedule';
 
-const TOOLS: { id: Tool; label: string; icon: typeof Gauge; eyebrow: string; blurb: string }[] = [
-  { id: 'voltage', label: 'Voltage drop', icon: Gauge, eyebrow: 'CHAPTER 9 · TABLE 9', blurb: 'Two-method %VD check against a project target.' },
-  { id: 'conduit', label: 'Conduit fill', icon: Layers3, eyebrow: 'CHAPTER 9 · TABLES 1, 4 & 5', blurb: 'Check conductor area against raceway fill limits.' },
-  { id: 'conductor', label: 'Conductor sizing', icon: Cable, eyebrow: 'TABLE 310.16 · 310.15 · 250.122', blurb: 'Iterative ampacity + VD sizing, EGC and OCPD.' },
-  { id: 'load', label: 'Load calc', icon: Building2, eyebrow: 'TABLE 120.42(A) · 120.14(I) · 430.250', blurb: 'Branch and feeder connected load.' },
-  { id: 'transformer', label: 'Transformer', icon: Zap, eyebrow: 'TABLE 450.5(B)', blurb: 'FLA and point-to-point available fault current.' },
-  { id: 'pf', label: 'Power factor', icon: Activity, eyebrow: 'ARTICLE 460', blurb: 'Capacitor kVAR sizing and harmonic resonance check.' },
-  { id: 'motor', label: 'Motor starting', icon: RotateCw, eyebrow: 'TABLE 430.250 · NEMA MG 1', blurb: 'Starting current and voltage dip, source + feeder.' },
+const TOOLS: { id: Tool; label: string; reference: string; blurb: string }[] = [
+  { id: 'voltage', label: 'Voltage drop', reference: 'NEC Chapter 9, Table 9', blurb: 'Voltage drop for one run of wire.' },
+  { id: 'conduit', label: 'Conduit fill', reference: 'NEC Chapter 9, Tables 1, 4 and 5', blurb: 'How full the conduit is, against the NEC limit.' },
+  { id: 'conductor', label: 'Conductor sizing', reference: 'NEC 310.15, 310.16, 250.122', blurb: 'Wire, breaker and ground size for a load.' },
+  { id: 'load', label: 'Load', reference: 'NEC 120.14, 120.42, Table 430.250', blurb: 'Connected load for lighting, receptacles, equipment and a motor.' },
+  { id: 'transformer', label: 'Transformer', reference: 'Infinite-bus method', blurb: 'Full-load amps and fault current at the secondary.' },
+  { id: 'pf', label: 'Power factor', reference: 'NEC Article 460', blurb: 'Capacitor size to reach a target power factor.' },
+  { id: 'motor', label: 'Motor starting', reference: 'NEC Table 430.250, NEMA MG 1', blurb: 'Starting current and voltage dip.' },
 ];
 
-const NODE_TYPE_ICON: Record<NodeType, typeof Gauge> = { utility: Plug, transformer: Zap, panel: Building2, feeder: Cable, motor: RotateCw, load: Lightbulb };
+const VIEWS: { id: View; label: string; blurb: string }[] = [
+  { id: 'oneline', label: 'One-line', blurb: 'Build the system from the utility down. Fault current and panel loads carry through.' },
+  { id: 'workbench', label: 'Calculators', blurb: 'Quick checks that aren’t part of a project. Nothing here is saved.' },
+  { id: 'field', label: 'Field', blurb: 'Record measurements and compare them with the design.' },
+  { id: 'schedule', label: 'Schedule', blurb: 'Everything in the project, in one list.' },
+];
 const PHASE_TAPS = ['A', 'B', 'C', 'AB', 'BC', 'CA', 'ABC'];
 
 const vdDefault = { size: '4', material: 'Cu', ampacityDesignCurrent: '85', lengthFt: '180', phase: '3ph', conduitMagnetic: 'false', powerFactor: '.9', nominalVoltage: '480', conductorOperatingTempC: '75', parallelSets: '1', targetPctVd: '3' };
@@ -69,11 +73,9 @@ export function App() {
 
   const [view, setView] = useState<View>('oneline');
   const [tool, setTool] = useState<Tool>('voltage');
-  const [railOpen, setRailOpen] = useState(true);
   const [showAudit, setShowAudit] = useState(false);
   const [showProjects, setShowProjects] = useState(false);
   const [infoPanel, setInfoPanel] = useState<'standards' | 'help' | null>(null);
-  const [notice, setNotice] = useState('');
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectId, setActiveProjectIdState] = useState<string | null>(null);
 
@@ -352,7 +354,7 @@ export function App() {
         });
       }
       if (hasNonFiniteNumber(out.result)) {
-        throw new InputValidationError('One of the fields above (often a value left at zero) makes this calculation undefined — check for a 0 that should be a real value, such as a voltage or length.');
+        throw new InputValidationError('One of the values above cannot be zero. Check the voltage and length.');
       }
       return out;
     } catch (error) { return { error: presentError(error) }; }
@@ -365,34 +367,29 @@ export function App() {
   const updatePf = (key: keyof typeof pfIn) => (value: string) => setPfIn(current => ({ ...current, [key]: value }));
   const updateMotor = (key: keyof typeof motor) => (value: string) => setMotor(current => ({ ...current, [key]: value }));
 
-  const run = () => { setNotice('Calculation refreshed · audit trail updated'); window.setTimeout(() => setNotice(''), 2500); };
-  const resetAll = () => { setVd(vdDefault); setFill(fillDefault); setCond(condDefault); setLoad(loadDefault); setXfmr(xfmrDefault); setPfIn(pfDefault); setMotor(motorDefault); setNotice('New calculation started'); window.setTimeout(() => setNotice(''), 2500); };
+  const resetAll = () => { setVd(vdDefault); setFill(fillDefault); setCond(condDefault); setLoad(loadDefault); setXfmr(xfmrDefault); setPfIn(pfDefault); setMotor(motorDefault); };
 
   const isWbError = 'error' in wbResult;
   const activeWbTool = TOOLS.find(t => t.id === tool)!;
   const auditResult: CalcResult<unknown> | null = view === 'workbench' ? (!isWbError ? (wbResult as CalcResult<unknown>) : null) : (onelineResult && !('error' in onelineResult) ? onelineResult : null);
 
+  const activeView = VIEWS.find(v => v.id === view)!;
+
   return <div className="app-shell">
-    <aside className={`rail ${railOpen ? '' : 'collapsed'}`}>
-      <div className="brand"><div className="brand-mark"><span></span><span></span><span></span></div>{railOpen && <div><b>EE Workbench</b><small>ENGINEERING CALCS</small></div>}</div>
-      <nav>
-        <button className={`nav-item ${view === 'oneline' ? 'active' : ''}`} onClick={() => goToView('oneline')}><Network size={18}/>{railOpen && 'One-line'}</button>
-        <button className={`nav-item ${view === 'workbench' ? 'active' : ''}`} onClick={() => goToView('workbench')}><Gauge size={18}/>{railOpen && 'Workbench'}</button>
-        <button className={`nav-item ${view === 'field' ? 'active' : ''}`} onClick={() => goToView('field')}><ClipboardCheck size={18}/>{railOpen && 'Field'}</button>
-        <button className={`nav-item ${view === 'schedule' ? 'active' : ''}`} onClick={() => goToView('schedule')}><Table2 size={18}/>{railOpen && 'Schedule'}</button>
-        <button className="nav-item" onClick={() => setShowProjects(true)}><FileText size={18}/>{railOpen && 'Projects'}</button>
-        <button className="nav-item" onClick={() => setInfoPanel('standards')}><BookOpen size={18}/>{railOpen && 'Standards'}</button>
-      </nav>
-      {railOpen && <div className="rail-note"><Sparkles size={15}/><p><b>Safety-first engine</b>Never interpolates a missing table value.</p></div>}
-      <button className="collapse" onClick={() => setRailOpen(!railOpen)}>{railOpen ? <PanelLeftClose size={18}/> : <Menu size={18}/>} {railOpen && 'Collapse sidebar'}</button>
-    </aside>
+    <header className="topbar">
+      <div className="brand"><NodeSymbol type="transformer" size={24}/>EE Workbench</div>
+      <nav aria-label="Views">{VIEWS.map(v => <button key={v.id} className={view === v.id ? 'active' : ''} aria-current={view === v.id ? 'page' : undefined} onClick={() => goToView(v.id)}>{v.label}</button>)}</nav>
+      <div className="topbar-actions">
+        <button className="project-button" onClick={() => setShowProjects(true)} title="Switch or manage projects"><span>{activeProject?.name ?? 'Projects'}</span><ChevronDown size={15}/></button>
+        <button onClick={() => setInfoPanel('help')}>Help</button>
+        <button className="theme-button" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={17}/> : <Moon size={17}/>}</button>
+      </div>
+    </header>
     <main>
-      <header><button className="crumb" onClick={() => setShowProjects(true)}><span>Project</span><b>{activeProject?.name ?? '—'}</b><ChevronDown size={15}/></button><div className="header-actions"><button className="icon-button" aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>{theme === 'dark' ? <Sun size={18}/> : <Moon size={18}/>}</button><button className="icon-button" aria-label="Help" onClick={() => setInfoPanel('help')}><CircleHelp size={18}/></button><div className="avatar">JA</div></div></header>
-      <section className="context">
-        <div><p className="eyebrow">{view === 'oneline' ? 'ONE-LINE PROJECT' : view === 'field' ? 'FIELD VERIFICATION' : view === 'schedule' ? 'PROJECT SCHEDULE' : 'QUICK WORKBENCH'}</p><h1>{view === 'oneline' ? 'One-line diagram' : view === 'field' ? 'Field verification' : view === 'schedule' ? 'Schedule' : 'Workbench'}</h1><p className="subhead">{view === 'oneline' ? 'A one-line hierarchy of nodes, each with its own inputs, results, and audit trail. Fault current and panel loading flow between linked nodes.' : view === 'field' ? 'Record field measurements for a panel or feeder and compare them against the office design.' : view === 'schedule' ? 'A project-wide bill of materials rolled up from every node\'s already-computed result.' : 'Standalone calculators — voltage drop, conduit fill, conductor sizing, load calc, transformer sizing, PF correction — not tied to a project node.'}</p></div>
-        {view === 'workbench' && <button className="new-button" onClick={resetAll}><Plus size={18}/> New calculation</button>}
-      </section>
-      <div className="source-banner"><AlertTriangle size={17}/><span><b>Review table sources before issuing.</b> NEC values are cross-verified transcriptions and must be confirmed against your adopted code book.</span><button onClick={() => setShowAudit(true)}>Review status <ArrowUpRight size={14}/></button></div>
+      <div className="page-head">
+        <div><h1>{activeView.label}</h1><p>{activeView.blurb}</p></div>
+        {view === 'workbench' && <button className="button" onClick={resetAll}>Reset all</button>}
+      </div>
 
       {view === 'field' ? (
         <FieldView
@@ -402,9 +399,9 @@ export function App() {
       ) : view === 'schedule' ? (
         <ScheduleView projectName={activeProject?.name ?? 'Untitled project'} nodes={nodes} branding={activeProject?.branding} />
       ) : view === 'workbench' ? <div className="workspace">
+        <section className="tool-list" aria-label="Calculators">{TOOLS.map(t => <button key={t.id} className={tool === t.id ? 'selected' : ''} onClick={() => setTool(t.id)}>{t.label}</button>)}</section>
         <section className="calculator-card">
-          <div className="tool-tabs">{TOOLS.map(t => <button key={t.id} className={tool === t.id ? 'selected' : ''} onClick={() => setTool(t.id)}><t.icon size={17}/> {t.label}</button>)}</div>
-          <div className="card-heading"><div><p className="eyebrow">{activeWbTool.eyebrow}</p><h2>{activeWbTool.label}</h2><p>{activeWbTool.blurb}</p></div><button className="settings" aria-label="Table status" onClick={() => setInfoPanel('standards')}><Settings2 size={17}/></button></div>
+          <div className="card-heading"><h2>{activeWbTool.label}</h2><p>{activeWbTool.blurb}</p><p className="reference">{activeWbTool.reference}</p></div>
 
           {tool === 'voltage' && <div className="form-grid">
             <Select label="Conductor size" value={vd.size} onChange={updateVd('size')} options={sizes.map(s => ({ value: s, label: conductorSizeLabel(s) }))}/>
@@ -471,7 +468,7 @@ export function App() {
           {tool === 'motor' && <div className="form-grid">
             <Input label="Motor HP" value={motor.hp} onChange={updateMotor('hp')}/>
             <Select label="System voltage" value={motor.voltage} onChange={updateMotor('voltage')} options={motorVoltages.map(v => ({ value: v, label: `${v}V, 3-phase` }))}/>
-            <Select label="LRA source" value={motor.lraSource} onChange={updateMotor('lraSource')} options={[{ value: 'design_letter', label: 'NEMA design-letter rule of thumb' }, { value: 'nameplate', label: 'Manufacturer nameplate' }]}/>
+            <Select label="LRA source" value={motor.lraSource} onChange={updateMotor('lraSource')} options={[{ value: 'design_letter', label: 'Estimate from NEMA design letter' }, { value: 'nameplate', label: 'Manufacturer nameplate' }]}/>
             {motor.lraSource === 'nameplate'
               ? <Input label="Nameplate LRA" suffix="A" value={motor.nameplateLra} onChange={updateMotor('nameplateLra')}/>
               : <Select label="NEMA design letter" value={motor.nemaDesignLetter} onChange={updateMotor('nemaDesignLetter')} options={[{ value: 'B', label: 'B (~6-7x FLC)' }, { value: 'C', label: 'C (~4.5-5x FLC)' }, { value: 'D', label: 'D (~6-8x FLC)' }]}/>}
@@ -486,35 +483,36 @@ export function App() {
             <Input label="Parallel sets" value={motor.parallelSets} onChange={updateMotor('parallelSets')}/>
           </div>}
 
-          <div className="form-footer"><span>{notice || 'Inputs are calculated locally — nothing is saved.'}</span><button className="calculate" onClick={run}>Calculate <ArrowUpRight size={17}/></button></div>
         </section>
         <aside className="result-card">
-          <WorkbenchResultPanel tool={tool} result={wbResult} onAudit={() => setShowAudit(true)} />
+          <WorkbenchResultPanel tool={tool} result={wbResult} targetPctVd={+vd.targetPctVd} onAudit={() => setShowAudit(true)} />
         </aside>
-      </div> : <div className="workspace-oneline">
+      </div> : <div className="workspace">
         <section className="tree-card">
           <div className="tree-head">
-            <p className="eyebrow">ONE-LINE TREE</p>
-            {nodes.length > 0 && <button className="tree-icon-btn" title="Add another utility source" onClick={() => addNode(null, 'utility')}><Plus size={14}/></button>}
+            <h2>System</h2>
+            {nodes.length > 0 && <button className="tree-icon-btn" title="Add another source" aria-label="Add another source" onClick={() => addNode(null, 'utility')}><Plus size={14}/></button>}
           </div>
           <NodeTree
-            nodes={nodes} selectedId={selectedNodeId} expanded={expanded} addingUnder={addingUnder}
+            nodes={nodes} selectedId={selectedNodeId} expanded={expanded}
             editingId={editingNodeId} editDraft={nodeEditDraft}
             onToggleExpand={toggleExpand} onSelect={(id) => { setSelectedNodeId(id); setSubToolId(null); }}
-            onStartAdd={setAddingUnder} onCancelAdd={() => setAddingUnder(null)} onConfirmAdd={addNode}
-            onStartRename={(id, name) => { setEditingNodeId(id); setNodeEditDraft(name); }}
             onRenameDraftChange={setNodeEditDraft}
             onCommitRename={(cancel) => { if (!cancel && editingNodeId) renameNodeHandler(editingNodeId, nodeEditDraft); else setEditingNodeId(null); }}
-            onDelete={deleteNodeHandler}
           />
-          {nodes.length === 0 && <button className="calculate wide" onClick={() => addNode(null, 'utility')}><Plus size={16}/> Add utility source</button>}
+          {nodes.length === 0 && <div className="tree-start"><p>Start with the utility service, then add transformers, panels, feeders and loads under it.</p><button className="button primary" onClick={() => addNode(null, 'utility')}>Add utility source</button></div>}
         </section>
 
         <section className="calculator-card">
-          {!selectedNode || !activeSubTool ? <div className="empty-state"><Network size={28}/><p>Select or create a one-line node to begin.</p></div> : <>
-            <div className="tool-tabs">{availableTools.map(t => <button key={t.id} className={activeSubTool.id === t.id ? 'selected' : ''} onClick={() => setSubToolId(t.id)}>{t.label}</button>)}</div>
-            <div className="card-heading"><div><p className="eyebrow">{activeSubTool.eyebrow}</p><h2>{selectedNode.name}</h2><p>{activeSubTool.blurb}</p></div></div>
-            {parentNode && <div className="node-context">Parent: <b>{parentNode.name}</b> <span>({NODE_TYPE_LABEL[parentNode.type]})</span></div>}
+          {!selectedNode || !activeSubTool ? <div className="empty-state"><p>{nodes.length ? 'Pick something in the system to edit it.' : 'Nothing here yet. Add a utility source to begin.'}</p></div> : <>
+            {availableTools.length > 1 && <div className="tool-tabs">{availableTools.map(t => <button key={t.id} className={activeSubTool.id === t.id ? 'selected' : ''} onClick={() => setSubToolId(t.id)}>{t.label}</button>)}</div>}
+            <div className="card-heading"><div className="item-title"><h2>{selectedNode.name}</h2><div className="item-actions">
+              {ALLOWED_CHILDREN[selectedNode.type].length > 0 && <button className="button" aria-expanded={addingUnder === selectedNode.id} onClick={() => setAddingUnder(addingUnder === selectedNode.id ? null : selectedNode.id)}>Add below</button>}
+              <button className="button" onClick={() => { setEditingNodeId(selectedNode.id); setNodeEditDraft(selectedNode.name); }}>Rename</button>
+              <button className="button" onClick={() => deleteNodeHandler(selectedNode.id)}>Delete</button>
+            </div></div>
+            {addingUnder === selectedNode.id && <div className="add-menu"><span>Add:</span>{ALLOWED_CHILDREN[selectedNode.type].map(t => <button key={t} className="link" onClick={() => addNode(selectedNode.id, t)}>{NODE_TYPE_LABEL[t]}</button>)}</div>}
+            {parentNode && <p>Fed from {parentNode.name}</p>}<p>{activeSubTool.blurb}</p>{activeSubTool.reference && <p className="reference">{activeSubTool.reference}</p>}</div>
 
             {activeSubTool.custom ? (
               <PanelBalanceForm subData={subData} children={childNodes} onChangePhaseConfig={v => updateSubField('phaseConfig', v)}
@@ -525,13 +523,14 @@ export function App() {
             ) : (
               <NodeForm fields={activeSubTool.fields} data={subData} onChange={updateSubField} pullValue={pullValue} onPull={handlePull} />
             )}
-            <div className="form-footer"><span>Saved automatically to this node.</span></div>
+            <p className="form-footer">Changes save as you type.</p>
           </>}
         </section>
         <aside className="result-card">
           {selectedNode && activeSubTool && <NodeResultPanel tool={activeSubTool} result={onelineResult} onAudit={() => setShowAudit(true)} onExportPdf={exportPdf} onExportCsv={exportCsv} onExportPanelDirectory={exportPanelDirectory} showCsv={activeSubTool.id === 'balance'} nodeId={selectedNode.id} onOpenFieldView={() => openFieldNode(selectedNode.id)} />}
         </aside>
       </div>}
+      <footer className="page-foot">Check NEC values against the code your area has adopted. Results need review by a licensed engineer. <button onClick={() => setInfoPanel('standards')}>What’s covered</button></footer>
     </main>
     {showAudit && auditResult && <AuditModal result={auditResult} onClose={() => setShowAudit(false)} />}
     {infoPanel && <InfoModal type={infoPanel} onClose={() => setInfoPanel(null)} />}
@@ -542,46 +541,33 @@ export function App() {
 // ---------------- One-line tree ----------------
 
 interface TreeSharedProps {
-  nodes: OneLineNode[]; selectedId: string | null; expanded: Set<string>; addingUnder: string | null;
+  nodes: OneLineNode[]; selectedId: string | null; expanded: Set<string>;
   editingId: string | null; editDraft: string;
   onToggleExpand: (id: string) => void; onSelect: (id: string) => void;
-  onStartAdd: (id: string | null) => void; onCancelAdd: () => void; onConfirmAdd: (parentId: string | null, type: NodeType) => void;
-  onStartRename: (id: string, name: string) => void; onRenameDraftChange: (v: string) => void; onCommitRename: (cancel?: boolean) => void;
-  onDelete: (id: string) => void;
+  onRenameDraftChange: (v: string) => void; onCommitRename: (cancel?: boolean) => void;
 }
 
 function NodeTree(props: TreeSharedProps) {
   const roots = props.nodes.filter(n => n.parentId === null).sort((a, b) => a.order - b.order);
   if (roots.length === 0) return null;
-  return <ul className="tree-root">{roots.map(r => <NodeTreeItem key={r.id} node={r} depth={0} {...props} />)}</ul>;
+  return <ul className="tree-root">{roots.map(r => <NodeTreeItem key={r.id} node={r} {...props} />)}</ul>;
 }
 
-function NodeTreeItem({ node, depth, ...props }: TreeSharedProps & { node: OneLineNode; depth: number }) {
+function NodeTreeItem({ node, ...props }: TreeSharedProps & { node: OneLineNode }) {
   const children = props.nodes.filter(n => n.parentId === node.id).sort((a, b) => a.order - b.order);
   const hasChildren = children.length > 0;
   const isExpanded = props.expanded.has(node.id);
-  const Icon = NODE_TYPE_ICON[node.type];
-  const allowedChildTypes = ALLOWED_CHILDREN[node.type];
   const isEditing = props.editingId === node.id;
 
   return <li>
-    <div className={`tree-row ${node.id === props.selectedId ? 'selected' : ''}`} style={{ paddingLeft: depth * 16 }}>
+    <div className={`tree-row ${node.id === props.selectedId ? 'selected' : ''}`}>
       <button className="tree-chevron" aria-label={hasChildren ? (isExpanded ? `Collapse ${node.name}` : `Expand ${node.name}`) : undefined} onClick={() => hasChildren && props.onToggleExpand(node.id)}>{hasChildren ? (isExpanded ? <ChevronDown size={14}/> : <ChevronRight size={14}/>) : <span className="tree-chevron-spacer"/>}</button>
-      <Icon size={13} className="tree-icon"/>
+      <NodeSymbol type={node.type}/>
       {isEditing
         ? <input autoFocus className="tree-rename" value={props.editDraft} onChange={e => props.onRenameDraftChange(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') props.onCommitRename(); if (e.key === 'Escape') props.onCommitRename(true); }} onBlur={() => props.onCommitRename()} />
         : <button className="tree-label" onClick={() => props.onSelect(node.id)}>{node.name}</button>}
-      <span className="tree-actions">
-        {allowedChildTypes.length > 0 && <button className="tree-icon-btn" title="Add child" onClick={() => props.onStartAdd(props.addingUnder === node.id ? null : node.id)}><Plus size={12}/></button>}
-        <button className="tree-icon-btn" title="Rename" onClick={() => props.onStartRename(node.id, node.name)}><Pencil size={11}/></button>
-        <button className="tree-icon-btn danger" title="Delete" onClick={() => props.onDelete(node.id)}><Trash2 size={11}/></button>
-      </span>
     </div>
-    {props.addingUnder === node.id && <div className="tree-add-menu" style={{ marginLeft: (depth + 1) * 16 }}>
-      {allowedChildTypes.map(t => <button key={t} onClick={() => props.onConfirmAdd(node.id, t)}>{NODE_TYPE_LABEL[t]}</button>)}
-      <button className="cancel" onClick={props.onCancelAdd}>Cancel</button>
-    </div>}
-    {hasChildren && isExpanded && <ul className="tree-children">{children.map(c => <NodeTreeItem key={c.id} node={c} depth={depth + 1} {...props} />)}</ul>}
+    {hasChildren && isExpanded && <ul className="tree-children">{children.map(c => <NodeTreeItem key={c.id} node={c} {...props} />)}</ul>}
   </li>;
 }
 
@@ -598,7 +584,7 @@ function NodeForm({ fields, data, onChange, pullValue, onPull }: { fields: Field
       }
       return <div key={f.key}>
         <Input label={f.label} suffix={f.suffix} value={data[f.key] ?? ''} onChange={v => onChange(f.key, v)}/>
-        {f.pull === 'faultCurrent' && pullValue !== undefined && <button type="button" className="pull-btn" onClick={onPull}>Use parent: {pullValue.toLocaleString()} A</button>}
+        {f.pull === 'faultCurrent' && pullValue !== undefined && <button type="button" className="pull-btn" onClick={onPull}>Use {pullValue.toLocaleString()} A from upstream</button>}
       </div>;
     })}
   </div>;
@@ -616,24 +602,24 @@ function PanelBalanceForm({ subData, children, onChangePhaseConfig, onAddRow, on
   const manual: PanelCircuit[] = subData.manualCircuits ?? [];
   return <div className="form-grid">
     <Select label="Panel configuration" value={subData.phaseConfig} onChange={onChangePhaseConfig} options={[{ value: '3ph_4w', label: '3-phase, 4-wire (A/B/C)' }, { value: '1ph_3w', label: 'Single-phase, 3-wire (A/B)' }]}/>
-    <Input label="Voltage (nameplate, optional)" suffix="V" value={subData.voltage ?? ''} onChange={v => onChangeField('voltage', v)}/>
-    <Input label="Main breaker/lugs rating (nameplate, optional)" suffix="A" value={subData.mainRatingA ?? ''} onChange={v => onChangeField('mainRatingA', v)}/>
+    <Input label="Voltage (optional)" suffix="V" value={subData.voltage ?? ''} onChange={v => onChangeField('voltage', v)}/>
+    <Input label="Main breaker or lugs (optional)" suffix="A" value={subData.mainRatingA ?? ''} onChange={v => onChangeField('mainRatingA', v)}/>
     <div />
     <div className="panel-schedule-block">
-      <b>Branch circuits & motors (linked from child nodes)</b>
-      {childLoads.length === 0 && childMotors.length === 0 ? <small>No branch-circuit or motor children yet — use the tree's "+" on this panel to add one.</small> : <table className="mini-table"><thead><tr><th>Circuit</th><th>VA</th><th>Tap</th><th>Breaker</th></tr></thead>
+      <b>Circuits and motors on this panel</b>
+      {childLoads.length === 0 && childMotors.length === 0 ? <small>None yet. Use Add below to add one.</small> : <table className="mini-table"><thead><tr><th>Circuit</th><th>VA</th><th>Tap</th><th>Breaker</th></tr></thead>
         <tbody>
-          {childLoads.map(c => { const d = subToolData(c, NODE_TOOLS.load[0]); return <tr key={c.id}><td>{c.name}</td><td>{d.va === '' ? 'missing' : d.va}</td><td><select value={d.tap} onChange={e => onUpdateChildTap(c.id, e.target.value)}>{PHASE_TAPS.map(t => <option key={t} value={t}>{t}</option>)}</select></td><td>{d.breakerA ? `${d.breakerA} A` : '—'}</td></tr>; })}
+          {childLoads.map(c => { const d = subToolData(c, NODE_TOOLS.load[0]); return <tr key={c.id}><td>{c.name}</td><td>{d.va === '' ? 'missing' : d.va}</td><td><select value={d.tap} onChange={e => onUpdateChildTap(c.id, e.target.value)}>{PHASE_TAPS.map(t => <option key={t} value={t}>{t}</option>)}</select></td><td>{d.breakerA ? `${d.breakerA} A` : ''}</td></tr>; })}
           {childMotors.map(c => {
             let va: number | null = null;
             try { va = motorChildVa(c); } catch { va = null; }
-            return <tr key={c.id}><td>{c.name}</td><td>{va !== null ? va.toFixed(0) : 'unverified HP/voltage'}</td><td>ABC (3-phase)</td><td>—</td></tr>;
+            return <tr key={c.id}><td>{c.name}</td><td>{va !== null ? va.toFixed(0) : 'not in NEC table'}</td><td>ABC (3-phase)</td><td></td></tr>;
           })}
         </tbody>
       </table>}
     </div>
     <div className="panel-schedule-block">
-      <b>Manual circuits (panel-native, e.g. lighting/misc.)</b>
+      <b>Other circuits</b>
       <table className="mini-table"><thead><tr><th>Name</th><th>VA</th><th>Tap</th><th>Breaker (A)</th><th/></tr></thead>
         <tbody>{manual.map((row, i) => <tr key={i}>
           <td><input value={row.name} onChange={e => onUpdateRow(i, { ...row, name: e.target.value })}/></td>
@@ -643,7 +629,7 @@ function PanelBalanceForm({ subData, children, onChangePhaseConfig, onAddRow, on
           <td><button className="row-icon danger" aria-label={`Remove circuit ${row.name || i + 1}`} onClick={() => onRemoveRow(i)}><Trash2 size={13}/></button></td>
         </tr>)}</tbody>
       </table>
-      <button type="button" className="calculate" style={{ marginTop: 10 }} onClick={onAddRow}><Plus size={14}/> Add manual circuit</button>
+      <button type="button" className="button" onClick={onAddRow}>Add circuit</button>
     </div>
   </div>;
 }
@@ -671,21 +657,21 @@ function ScheduleView({ projectName, nodes, branding }: { projectName: string; n
   });
 
   return <div className="schedule-view">
-    <section className="calculator-card">
-      <div className="card-heading">
-        <div><p className="eyebrow">BILL OF MATERIALS</p><h2>{projectName}</h2><p>{entries.length} node{entries.length === 1 ? '' : 's'} in this project.</p></div>
+    <section className="sheet">
+      <div className="card-heading with-actions">
+        <div><h2>{projectName}</h2><p>{entries.length} item{entries.length === 1 ? '' : 's'}</p></div>
         {entries.length > 0 && <div className="export-row schedule-export-row">
           <button className="export-btn" onClick={exportPdf}><FileDown size={15}/> PDF</button>
-          <button className="export-btn" onClick={exportCsv}><Table2 size={15}/> CSV</button>
+          <button className="export-btn" onClick={exportCsv}><FileDown size={15}/> CSV</button>
         </div>}
       </div>
-      {entries.length === 0 ? <div className="empty-state"><Table2 size={28}/><p>No nodes in this project yet — build a one-line first.</p></div> : (
+      {entries.length === 0 ? <div className="empty-state"><p>Nothing to list yet. Build the one-line first.</p></div> : (
         <table className="mini-table schedule-table">
-          <thead><tr><th>Node</th><th>Type</th><th>Spec</th></tr></thead>
+          <thead><tr><th>Item</th><th>Type</th><th>Details</th></tr></thead>
           <tbody>{entries.map((e, i) => <tr key={i}>
             <td>{e.nodeName}</td>
             <td>{e.nodeType}</td>
-            <td>{e.spec.length ? e.spec.map(s => `${s.label}: ${s.value}`).join(' · ') : <span className="muted">no spec available</span>}</td>
+            <td>{e.spec.length ? e.spec.map(s => `${s.label}: ${s.value}`).join(', ') : <span className="muted">no details yet</span>}</td>
           </tr>)}</tbody>
         </table>
       )}
@@ -721,41 +707,47 @@ function NodeResultPanel({ tool, result, onAudit, onExportPdf, onExportCsv, onEx
   const warnings = !isError ? (result as CalcResult<any>).warnings : [];
   const status = resultStatus(warnings, m?.danger);
   return <>
-    <div className="result-top"><div><p className="eyebrow">LIVE RESULT</p><h2>{tool.label}</h2></div>{m && <span className={`status ${status.className}`}>{status.label}</span>}</div>
+    <div className="result-top"><h2>{tool.label}</h2>{m && <span className={`status ${status.className}`}>{status.label}</span>}</div>
     {isError && <ErrorState error={result && 'error' in result ? result.error : { kind: 'input', heading: 'Nothing to calculate yet', detail: 'Fill in the fields above.' }} />}
     {m && <><div className="main-metric"><strong>{m.value}<small>{m.unit}</small></strong><span>{m.label}</span></div>
       <div className="result-rows">{tool.rows(r).map((row, i) => <div key={i}><span>{row.label}</span><b>{row.value}</b></div>)}</div></>}
     <ResultWarnings warnings={warnings} />
     {tool.fieldCheck && <div className="field-ref-strip">
-      <span>Field ref <code>{shortNodeRef(nodeId)}</code></span>
-      <button type="button" onClick={onOpenFieldView}><ClipboardCheck size={13}/> Open in Field view</button>
+      <span>Field code <code>{shortNodeRef(nodeId)}</code></span>
+      <button type="button" onClick={onOpenFieldView}>Open in Field</button>
     </div>}
     {!isError && <div className="result-actions">
-      <button className="audit-link" onClick={onAudit}><ClipboardCheck size={17}/> View calculation trail <ArrowUpRight size={15}/></button>
+      <button className="audit-link" onClick={onAudit}>Show the calculation</button>
       <div className="export-row">
         <button className="export-btn" onClick={onExportPdf}><FileDown size={15}/> PDF</button>
-        {showCsv && <button className="export-btn" onClick={onExportCsv}><Table2 size={15}/> CSV</button>}
+        {showCsv && <button className="export-btn" onClick={onExportCsv}><FileDown size={15}/> CSV</button>}
         {showCsv && <button className="export-btn" onClick={onExportPanelDirectory}><FileDown size={15}/> Panel directory</button>}
       </div>
     </div>}
   </>;
 }
 
-function WorkbenchResultPanel({ tool, result, onAudit }: { tool: Tool; result: CalcResult<any> | { error: PresentedError }; onAudit: () => void }) {
+/** Fills to the limit at two-thirds of the bar, so going over is visible. */
+function Meter({ value, limit, label, status }: { value: number; limit: number; label: string; status: string }) {
+  if (!(limit > 0)) return null;
+  return <div className={`meter ${status}`}><div className="meter-track"><i style={{ width: `${Math.min(100, value / limit * 66.67)}%` }}/></div><span>{label}</span></div>;
+}
+
+function WorkbenchResultPanel({ tool, result, targetPctVd, onAudit }: { tool: Tool; result: CalcResult<any> | { error: PresentedError }; targetPctVd: number; onAudit: () => void }) {
   const isError = 'error' in result;
   const label = TOOLS.find(t => t.id === tool)!.label;
   const r = !isError ? result.result : null;
   const status = !isError ? resultStatus(result.warnings) : { label: 'Review', className: 'warn' };
 
   return <>
-    <div className="result-top"><div><p className="eyebrow">LIVE RESULT</p><h2>{label}</h2></div><span className={`status ${status.className}`}>{status.label}</span></div>
+    <div className="result-top"><h2>{label}</h2><span className={`status ${status.className}`}>{status.label}</span></div>
     {isError && <ErrorState error={result.error} />}
 
-    {!isError && tool === 'voltage' && <><div className="main-metric"><strong>{fmt(r.pctVdExact)}<small>%</small></strong><span>exact voltage drop</span></div><div className="meter"><i style={{ width: `${Math.min(100, r.pctVdExact / 5 * 100)}%` }}/></div><div className="metric-scale"><span>0%</span><span>3% target</span><span>5%</span></div><div className="result-rows"><div><span>Voltage loss</span><b>{fmt(r.vdExact)} V</b></div><div><span>Approx. method</span><b>{fmt(r.pctVdApprox)}%</b></div><div><span>Resistance, adjusted</span><b>{fmt(r.rAdjustedOhmPerKft, 3)} Ω/kft</b></div></div></>}
+    {!isError && tool === 'voltage' && <><div className="main-metric"><strong>{fmt(r.pctVdExact)}<small>%</small></strong><span>voltage drop</span></div><Meter value={r.pctVdExact} limit={targetPctVd} label={`${targetPctVd}% target`} status={status.className}/><div className="result-rows"><div><span>Voltage loss</span><b>{fmt(r.vdExact)} V</b></div><div><span>K-factor check</span><b>{fmt(r.pctVdApprox)}%</b></div><div><span>Resistance, adjusted</span><b>{fmt(r.rAdjustedOhmPerKft, 3)} Ω/kft</b></div></div></>}
 
-    {!isError && tool === 'conduit' && <><div className="main-metric"><strong>{fmt(r.fillPct, 1)}<small>%</small></strong><span>raceway fill</span></div><div className="meter"><i style={{ width: `${Math.min(100, r.fillPct)}%` }}/></div><div className="metric-scale"><span>0%</span><span>{fmt(r.fillLimitPct * 100, 0)}% limit</span><span>100%</span></div><div className="result-rows"><div><span>Conductor area</span><b>{fmt(r.totalConductorArea, 4)} in²</b></div><div><span>Allowed area</span><b>{fmt(r.allowedArea, 4)} in²</b></div><div><span>Conduit area</span><b>{fmt(r.conduitInteriorArea100pct, 3)} in²</b></div></div></>}
+    {!isError && tool === 'conduit' && <><div className="main-metric"><strong>{fmt(r.fillPct, 1)}<small>%</small></strong><span>raceway fill</span></div><Meter value={r.fillPct} limit={r.fillLimitPct * 100} label={`${fmt(r.fillLimitPct * 100, 0)}% limit`} status={status.className}/><div className="result-rows"><div><span>Conductor area</span><b>{fmt(r.totalConductorArea, 4)} in²</b></div><div><span>Allowed area</span><b>{fmt(r.allowedArea, 4)} in²</b></div><div><span>Conduit area</span><b>{fmt(r.conduitInteriorArea100pct, 3)} in²</b></div></div></>}
 
-    {!isError && tool === 'conductor' && <><div className="main-metric"><strong>{r.chosenSize}</strong><span>{conductorSizeUnit(r.chosenSize)} · {r.iterations} iteration{r.iterations === 1 ? '' : 's'}</span></div><div className="result-rows"><div><span>Design current</span><b>{fmt(r.designCurrent, 1)} A</b></div><div><span>Ampacity (per set)</span><b>{fmt(r.finalAmpacity, 1)} A</b></div><div><span>%VD (exact)</span><b>{fmt(r.pctVdExact)}%</b></div><div><span>EGC size</span><b>{conductorSizeLabel(r.egcSize)}</b></div><div><span>OCPD</span><b>{r.ocpdSize} A</b></div></div></>}
+    {!isError && tool === 'conductor' && <><div className="main-metric"><strong>{r.chosenSize}</strong><span>{conductorSizeUnit(r.chosenSize)}</span></div><div className="result-rows"><div><span>Design current</span><b>{fmt(r.designCurrent, 1)} A</b></div><div><span>Ampacity (per set)</span><b>{fmt(r.finalAmpacity, 1)} A</b></div><div><span>Voltage drop</span><b>{fmt(r.pctVdExact)}%</b></div><div><span>Ground (EGC)</span><b>{conductorSizeLabel(r.egcSize)}</b></div><div><span>Breaker (OCPD)</span><b>{r.ocpdSize} A</b></div></div></>}
 
     {!isError && tool === 'load' && <><div className="main-metric"><strong>{fmt(r.connectedVa / 1000)}<small>kVA</small></strong><span>connected load</span></div><div className="result-rows"><div><span>Lighting</span><b>{fmt(r.lightingVa, 0)} VA</b></div><div><span>Receptacles</span><b>{fmt(r.receptacleVa, 0)} VA</b></div><div><span>Misc.</span><b>{fmt(r.miscVa, 0)} VA</b></div><div><span>Motor</span><b>{fmt(r.motorVa, 0)} VA</b></div></div></>}
 
@@ -763,11 +755,11 @@ function WorkbenchResultPanel({ tool, result, onAudit }: { tool: Tool; result: C
 
     {!isError && tool === 'pf' && <><div className="main-metric"><strong>{fmt(r.requiredKvar, 1)}<small>kVAR</small></strong><span>required capacitance</span></div><div className="result-rows">{r.resonantHarmonicOrder !== undefined && <div><span>Resonant harmonic order</span><b>h ≈ {fmt(r.resonantHarmonicOrder)}</b></div>}{r.nearProblemHarmonic !== undefined && <div><span>Near problem harmonic</span><b>{r.nearProblemHarmonic}th</b></div>}</div></>}
 
-    {!isError && tool === 'motor' && <><div className="main-metric"><strong>{fmt(r.terminalVoltageDipPct)}<small>%</small></strong><span>terminal starting dip</span></div><div className="meter"><i style={{ width: `${Math.min(100, r.terminalVoltageDipPct / 15 * 100)}%` }}/></div><div className="metric-scale"><span>0%</span><span>15% guideline</span></div><div className="result-rows"><div><span>FLC</span><b>{fmt(r.flc, 1)} A</b></div><div><span>LRA ({r.lraSource.replace(/_/g, ' ')})</span><b>{fmt(r.lra, 1)} A</b></div><div><span>Actual starting current</span><b>{fmt(r.actualStartingCurrent, 1)} A</b></div><div><span>Bus dip</span><b>{fmt(r.busVoltageDipPct)}%</b></div></div></>}
+    {!isError && tool === 'motor' && <><div className="main-metric"><strong>{fmt(r.terminalVoltageDipPct)}<small>%</small></strong><span>terminal starting dip</span></div><Meter value={r.terminalVoltageDipPct} limit={15} label="15% guideline" status={status.className}/><div className="result-rows"><div><span>FLC</span><b>{fmt(r.flc, 1)} A</b></div><div><span>LRA ({lraSourceLabel[r.lraSource] ?? r.lraSource})</span><b>{fmt(r.lra, 1)} A</b></div><div><span>Actual starting current</span><b>{fmt(r.actualStartingCurrent, 1)} A</b></div><div><span>Bus dip</span><b>{fmt(r.busVoltageDipPct)}%</b></div></div></>}
 
     {!isError && <ResultWarnings warnings={result.warnings} />}
 
-    {!isError && <button className="audit-link" onClick={onAudit}><ClipboardCheck size={17}/> View calculation trail <ArrowUpRight size={15}/></button>}
+    {!isError && <button className="audit-link" onClick={onAudit}>Show the calculation</button>}
   </>;
 }
 
@@ -787,7 +779,7 @@ function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd
   const submitNew = () => { if (newName.trim()) { onAdd(newName.trim()); setNewName(''); } };
 
   const confirmDelete = (p: Project) => {
-    if (window.confirm(`Delete "${p.name}"? Its one-line tree, calculations and field measurements will be permanently removed. Download a backup first if you might need it.`)) onDelete(p.id);
+    if (window.confirm(`Delete "${p.name}"? This removes its one-line, calculations and field measurements for good. Download a backup first if you might need it.`)) onDelete(p.id);
   };
   const backUp = (p: Project) => reportFailure('back up this project', async () => {
     const backup = await exportProjectBackup(p.id);
@@ -806,13 +798,13 @@ function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd
 
   return <div className="modal-backdrop" onMouseDown={onClose}>
     <section className="projects-modal" onMouseDown={e => e.stopPropagation()}>
-      <div className="modal-head"><div><p className="eyebrow">PROJECTS</p><h2>Switch or manage projects</h2></div><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19}/></button></div>
-      <p>Each project keeps its own one-line tree and calculations, saved only in this browser. Download a backup to keep a copy or move it to another computer.</p>
+      <div className="modal-head"><h2>Projects</h2><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19}/></button></div>
+      <p>Projects are saved in this browser only. Download a backup to keep a copy or move one to another computer.</p>
       <ul className="project-list">
         {projects.map(p => <li key={p.id} className={`project-row ${p.id === activeId ? 'active' : ''}`}>
           {editingId === p.id
             ? <input autoFocus value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') commitEdit(); if (e.key === 'Escape') setEditingId(null); }} onBlur={commitEdit} />
-            : <button className="select" onClick={() => onSelect(p.id)}>{p.id === activeId && <span className="active-dot" />}{p.name}</button>}
+            : <button className="select" onClick={() => onSelect(p.id)}>{p.name}{p.id === activeId && <small>open</small>}</button>}
           {editingId !== p.id && <button className="row-icon" aria-label={`Rename ${p.name}`} onClick={() => startEdit(p)}><Pencil size={14}/></button>}
           <button className="row-icon" title="Download backup" aria-label={`Download backup of ${p.name}`} onClick={() => backUp(p)}><FileDown size={14}/></button>
           <button className="row-icon danger" title="Delete" aria-label={`Delete ${p.name}`} onClick={() => confirmDelete(p)}><Trash2 size={14}/></button>
@@ -820,23 +812,39 @@ function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd
       </ul>
       <div className="project-add">
         <input placeholder="New project name" value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') submitNew(); }} />
-        <button className="calculate" onClick={submitNew}><Plus size={16}/> Add</button>
+        <button className="button primary" onClick={submitNew}><Plus size={16}/> Add</button>
       </div>
       <label className="import-backup"><Upload size={14}/> Import a backup<input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }}/></label>
       {activeProject && <div className="branding-block">
-        <p className="eyebrow">REPORT BRANDING · {activeProject.name}</p>
-        <p className="branding-hint">Applied to this project's PDF/CSV export headers in place of "EE Workbench". Text only — leave blank to use the default.</p>
+        <h3>Report header for {activeProject.name}</h3>
+        <p className="branding-hint">Printed at the top of PDF and CSV exports. Leave blank to print “EE Workbench”.</p>
         <div className="branding-fields">
-          <Input label="Firm / company name" value={firmName} onChange={setFirmName} type="text" />
-          <Input label="License or contact line" value={licenseOrContact} onChange={setLicenseOrContact} type="text" />
+          <Input label="Company name" value={firmName} onChange={setFirmName} type="text" />
+          <Input label="License or contact details" value={licenseOrContact} onChange={setLicenseOrContact} type="text" />
         </div>
-        <button className="calculate" onClick={commitBranding}>Save branding</button>
+        <button className="button primary" onClick={commitBranding}>Save header</button>
       </div>}
     </section>
   </div>;
 }
 
 function InfoModal({ type, onClose }: { type: 'standards' | 'help'; onClose: () => void }) {
-  const content = type === 'standards' ? ['STANDARDS STATUS', 'NEC 2026 table coverage', 'This UI exposes only the kernel’s verified subset. Unsupported values are blocked instead of estimated.'] : ['QUICK HELP', 'Use the workbench', 'Build a one-line: select a node in the tree (or add one), fill in its form, and the result card updates live. Panels auto-pull branch-circuit VA from Load children for phase balancing; feeders and motors can pull available fault current from their parent. Export a PDF calc package or CSV from any node.'];
-  return <div className="modal-backdrop" onMouseDown={onClose}><section className="info-modal" onMouseDown={e => e.stopPropagation()}><button className="icon-button close-modal" aria-label="Close" onClick={onClose}><X size={19}/></button><p className="eyebrow">{content[0]}</p><h2>{content[1]}</h2><p>{content[2]}</p><button className="calculate" onClick={onClose}>Done</button></section></div>;
+  return <div className="modal-backdrop" onMouseDown={onClose}><section className="info-modal" onMouseDown={e => e.stopPropagation()}>
+    <div className="modal-head"><h2>{type === 'standards' ? 'What’s covered' : 'Help'}</h2><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19}/></button></div>
+    {type === 'standards' ? <>
+      <p>Tables and rules follow the 2026 NEC. If a value isn’t in the app, it says so instead of guessing.</p>
+      <p>Not included:</p>
+      <ul>
+        <li>Lighting loads other than offices and warehouses</li>
+        <li>Single-phase and synchronous motors</li>
+        <li>Conduit other than EMT, for conduit fill</li>
+        <li>Demand factors</li>
+      </ul>
+    </> : <>
+      <p><b>One-line.</b> Add a utility source, then use Add below to build out the system. Pick any item to edit it. Results update as you type.</p>
+      <p><b>Panels</b> add up the circuits and motors below them. <b>Feeders</b> and <b>motors</b> can take their fault current from upstream.</p>
+      <p><b>Field.</b> Record a measured voltage drop or phase current to compare it with the design.</p>
+      <p>In One-line, use PDF to print the full calculation.</p>
+    </>}
+  </section></div>;
 }

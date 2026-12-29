@@ -89,7 +89,7 @@ export function nextSizeUp(currentSize: string): string {
   const idx = SIZE_ORDER.indexOf(currentSize);
   if (idx === -1) throw new OutOfTableRangeError('NEC Table 310.16', `size '${currentSize}' not found for upsize`);
   if (idx === SIZE_ORDER.length - 1) {
-    throw new OutOfTableRangeError('NEC Table 310.16', `already at largest tabulated size (2000 kcmil) — parallel conductors required`);
+    throw new OutOfTableRangeError('NEC Table 310.16', `2000 kcmil is the largest size, so use parallel conductors`);
   }
   return SIZE_ORDER[idx + 1];
 }

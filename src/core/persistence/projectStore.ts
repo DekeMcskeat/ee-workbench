@@ -20,7 +20,7 @@ import { deleteNodesForProject } from './nodeStore';
  * license or contact line, applied to the PDF header and CSV header line in
  * place of the hardcoded "EE Workbench" strings. Text-only for now; a
  * logo-image upload/embed is a reasonable follow-up (pdf-lib does support
- * embedding a PNG) but isn't built this pass — see README.
+ * embedding a PNG) but isn't built yet.
  */
 export interface ProjectBranding {
   firmName?: string;

@@ -53,12 +53,12 @@ function buildVarianceResult(metricLabel: string, unit: string, designValue: num
   if (absPct > FIELD_VARIANCE_VIOLATION_PCT) {
     warnings.push({
       level: 'violation',
-      message: `Field-measured ${metricLabel} (${measuredValue.toFixed(2)}${unit}) diverges from the design calculation (${designValue.toFixed(2)}${unit}) by ${pctText} — exceeds the ${FIELD_VARIANCE_VIOLATION_PCT}% violation threshold. Investigate before sign-off.`,
+      message: `Measured ${metricLabel} (${measuredValue.toFixed(2)}${unit}) is off the design (${designValue.toFixed(2)}${unit}) by ${pctText}, more than the ${FIELD_VARIANCE_VIOLATION_PCT}% limit. Find out why before sign-off.`,
     });
   } else if (absPct > FIELD_VARIANCE_WARNING_PCT) {
     warnings.push({
       level: 'warning',
-      message: `Field-measured ${metricLabel} (${measuredValue.toFixed(2)}${unit}) diverges from the design calculation (${designValue.toFixed(2)}${unit}) by ${pctText} — exceeds the ${FIELD_VARIANCE_WARNING_PCT}% guideline.`,
+      message: `Measured ${metricLabel} (${measuredValue.toFixed(2)}${unit}) is off the design (${designValue.toFixed(2)}${unit}) by ${pctText}, more than the ${FIELD_VARIANCE_WARNING_PCT}% guideline.`,
     });
   }
 
@@ -89,7 +89,7 @@ export function calcFeederVoltageDropVariance(
 
   const measuredValue = fieldCheck?.measured?.pctVd;
   if (measuredValue === undefined || !Number.isFinite(measuredValue)) {
-    throw new NoFieldMeasurementError('No field-measured %VD has been recorded for this feeder yet — enter a measurement before a variance can be shown.');
+    throw new NoFieldMeasurementError('Enter the measured voltage drop for this feeder.');
   }
 
   return buildVarianceResult('%VD', '%', designValue, measuredValue);
@@ -124,7 +124,7 @@ export function calcPanelBalanceVariance(
   for (const p of activePhases) {
     const v = currents[p];
     if (v === undefined || !Number.isFinite(v)) {
-      throw new NoFieldMeasurementError(`Field-measured phase ${p} current has not been recorded for this panel yet — clamp-meter all active legs (${activePhases.join('/')}) before a variance can be shown.`);
+      throw new NoFieldMeasurementError(`Phase ${p} current is missing. Measure every leg (${activePhases.join('/')}).`);
     }
   }
 

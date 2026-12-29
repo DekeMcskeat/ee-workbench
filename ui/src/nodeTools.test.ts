@@ -75,7 +75,7 @@ describe('panel balance tool includes Motor-type children, not just Load', () =>
 describe('bomRowFromTools / bomRowsForNode (Schedule / bill-of-materials rollup)', () => {
   it('returns [] for a tool list where no sub-tool declares bomRow', () => {
     const plainTool: SubTool = {
-      id: 'x', label: 'X', eyebrow: '', blurb: '', defaultData: {}, fields: [],
+      id: 'x', label: 'X', blurb: '', defaultData: {}, fields: [],
       run: () => { throw new Error('not used'); }, metric: () => ({ value: '', unit: '', label: '' }), rows: () => [],
     };
     expect(bomRowFromTools([plainTool], {}, null)).toEqual([]);

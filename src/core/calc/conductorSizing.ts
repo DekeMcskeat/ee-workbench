@@ -95,7 +95,7 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
   if (minimumSize === undefined) {
     throw new OutOfTableRangeError(
       'NEC Table 310.16 / Chapter 9 Table 9',
-      `no ${material} size up to 1000 kcmil carries ${designCurrent.toFixed(1)}A with ${sets} set${sets === 1 ? '' : 's'} under these conditions — add parallel sets`,
+      `no ${material} size up to 1000 kcmil carries ${designCurrent.toFixed(1)}A with ${sets} set${sets === 1 ? '' : 's'}. Add parallel sets`,
     );
   }
 
@@ -120,7 +120,7 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
       step: `[Iteration ${iterations}] Ampacity check for ${size} ${material}`,
       formulaLatex: 'I_{final} = \\min(I_{base} \\times CF_{amb} \\times CF_{ccc},\\ I_{termination})',
       substitution: `min(${e.base}×${ambientFactor}×${cccFactor}=${e.adjusted.toFixed(2)}, term=${e.termination}) × ${sets} set(s) = ${e.total.toFixed(1)}A vs ${designCurrent}A design${
-        !e.ampacityOk ? ' — too small' : e.ocpd === undefined ? ` — ampacity adequate, but no standard OCPD of at least ${designCurrent}A is permitted on this size (240.4)` : ''}`,
+        !e.ampacityOk ? ', too small' : e.ocpd === undefined ? `, big enough, but no standard OCPD of at least ${designCurrent}A is permitted on this size (240.4)` : ''}`,
       resultValue: e.perSet,
       resultUnit: 'A',
       codeRefs: [
@@ -159,7 +159,7 @@ export function sizeConductor(input: ConductorSizingInput): CalcResult<Conductor
     // Only the chosen size's warnings apply — not those of rejected sizes.
     warnings.push(...vdOut.warnings);
     if (pctVdExact > targetVd) {
-      warnings.push({ level: 'warning', message: 'Cannot upsize further within tabulated range to meet target %VD — consider parallel sets or a shorter run.' });
+      warnings.push({ level: 'warning', message: 'Cannot upsize further to meet the voltage-drop target. Try parallel sets or a shorter run.' });
     }
     break;
   }

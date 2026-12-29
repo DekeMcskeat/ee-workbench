@@ -7,7 +7,7 @@
  * log, not a mutable field) — see src/core/domain/fieldCheck.ts.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronRight, ClipboardCheck, Copy, Trash2 } from 'lucide-react';
+import { Check, ChevronRight, Copy, Trash2 } from 'lucide-react';
 import type { CalcResult } from '../../src/core/domain/trace';
 import { NODE_TYPE_LABEL, type OneLineNode } from '../../src/core/domain/node';
 import type { FieldCheck } from '../../src/core/domain/fieldCheck';
@@ -90,9 +90,9 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
     if (!selectedNode || !subTool) return null;
     try {
       const missing = firstInvalidNumericField(subTool.fields, subData);
-      if (missing) throw new InputValidationError(`The design calc for this node is missing "${missing}" — open it in the One-line editor to complete it.`);
+      if (missing) throw new InputValidationError(`The design is missing "${missing}". Fill it in under One-line.`);
       const out = subTool.run(subData, { node: selectedNode, parent: parentNode, children: childNodes });
-      if (hasNonFiniteNumber(out.result)) throw new InputValidationError('The design calc for this node currently produces an undefined result — open it in the One-line editor to fix it.');
+      if (hasNonFiniteNumber(out.result)) throw new InputValidationError('The design does not give a valid result. Fix it under One-line.');
       return out;
       // eslint-disable-next-line react-hooks/exhaustive-deps
     } catch (error) {
@@ -161,19 +161,19 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
           {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </label>
-      <small>{rows.length} field-checkable node{rows.length === 1 ? '' : 's'} (panels & feeders) in this project</small>
+      
     </div>
 
     <div className="field-layout">
       <section className="field-node-list">
-        {rows.length === 0 && <div className="empty-state"><ClipboardCheck size={26}/><p>No panels or feeders in this project yet — add them in the One-line editor.</p></div>}
+        {rows.length === 0 && <div className="empty-state"><p>No panels or feeders yet. Add them in One-line.</p></div>}
         <ul>
           {rows.map(({ node, parentLabel }) => (
             <li key={node.id}>
               <button className={node.id === selectedNodeId ? 'selected' : ''} onClick={() => onSelectNode(node.id)}>
                 <span className="field-node-row-main">
                   <b>{node.name}</b>
-                  <small>{NODE_TYPE_LABEL[node.type]}{parentLabel ? ` · under ${parentLabel}` : ''}</small>
+                  <small>{NODE_TYPE_LABEL[node.type]}{parentLabel ? `, fed from ${parentLabel}` : ''}</small>
                 </span>
                 <ChevronRight size={15}/>
               </button>
@@ -184,16 +184,15 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
 
       <section className="field-detail-card">
         {!selectedNode || !subTool ? (
-          <div className="empty-state"><ClipboardCheck size={26}/><p>Select a panel or feeder to record a field measurement.</p></div>
+          <div className="empty-state"><p>Pick a panel or feeder to record a measurement.</p></div>
         ) : <>
           <div className="field-detail-head">
             <div>
-              <p className="eyebrow">{NODE_TYPE_LABEL[selectedNode.type].toUpperCase()}</p>
-              <h2>{selectedNode.name}</h2>
-              {parentNode && <p className="field-detail-parent">Parent: <b>{parentNode.name}</b></p>}
+                            <h2>{selectedNode.name}</h2>
+              {parentNode && <p className="field-detail-parent">Fed from {parentNode.name}</p>}
             </div>
             <div className="field-ref-block">
-              <span>Field ref</span>
+              <span>Field code</span>
               <code>{shortNodeRef(selectedNode.id)}</code>
               <button type="button" onClick={copyLink}>
                 {copyState === 'copied' ? <Check size={13}/> : <Copy size={13}/>}
@@ -203,7 +202,7 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
           </div>
 
           <div className="field-section">
-            <p className="field-section-label">Design result (office calculation, read-only)</p>
+            <h3>Design</h3>
             {designResult && 'error' in designResult
               ? <ErrorState error={designResult.error} />
               : designResult && <div className="field-design-summary">
@@ -213,40 +212,40 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
           </div>
 
           <div className="field-section">
-            <p className="field-section-label">Record a measurement</p>
+            <h3>Record a measurement</h3>
             <div className="form-grid field-measure-grid">
               {visibleMeasureFields.map(f => (
                 <Input key={f.key} label={f.label} suffix={f.suffix} value={measuredDraft[f.key] ?? ''} onChange={v => setMeasuredDraft(d => ({ ...d, [f.key]: v }))}/>
               ))}
               <label className="field field-note-input">
                 <span>Note (optional)</span>
-                <div className="input-shell"><input type="text" value={noteDraft} onChange={e => setNoteDraft(e.target.value)} placeholder="e.g. measured at MDP-1 load side, clear sky, 82°F"/></div>
+                <div className="input-shell"><input type="text" value={noteDraft} onChange={e => setNoteDraft(e.target.value)} placeholder="e.g. MDP-1 load side"/></div>
               </label>
             </div>
-            <button type="button" className="calculate" disabled={!canSubmit} onClick={submitMeasurement}>Record measurement</button>
+            <button type="button" className="button primary" disabled={!canSubmit} onClick={submitMeasurement}>Record measurement</button>
           </div>
 
           <div className="field-section">
-            <p className="field-section-label">Variance vs. design</p>
-            {varianceResult === null ? <p className="field-empty-note">Fix the design calc above before a variance can be shown.</p>
+            <h3>Compared with design</h3>
+            {varianceResult === null ? <p className="field-empty-note">Finish the design first.</p>
               : 'error' in varianceResult ? <ErrorState error={varianceResult.error} />
               : <div className="field-variance-block">
                   <div className="field-variance-metric">
                     <strong>{fmt(varianceResult.result.percentVariance, 1)}<small>%</small></strong>
-                    <span>variance from design ({fmt(varianceResult.result.designValue)} designed vs. {fmt(varianceResult.result.measuredValue)} measured)</span>
+                    <span>off design (designed {fmt(varianceResult.result.designValue)}, measured {fmt(varianceResult.result.measuredValue)})</span>
                   </div>
                   {varianceResult.warnings.map((w, i) => {
                     const style = WARNING_STYLE[w.level];
                     return <div key={i} className={`callout ${style.className}`}><span className="callout-heading">{style.heading}</span><p><style.icon size={15}/>{w.message}</p></div>;
                   })}
-                  {varianceResult.warnings.length === 0 && <div className="callout callout-info"><span className="callout-heading">Within guideline</span><p>Measured value is within the {'±10'}% guideline of the design calculation.</p></div>}
-                  <button className="audit-link" onClick={() => setShowAudit(true)}><ClipboardCheck size={17}/> View calculation trail</button>
+                  {varianceResult.warnings.length === 0 && <div className="callout callout-info"><span className="callout-heading">OK</span><p>Within 10% of the design.</p></div>}
+                  <button className="audit-link" onClick={() => setShowAudit(true)}>Show the calculation</button>
                 </div>}
           </div>
 
           <div className="field-section">
-            <p className="field-section-label">Measurement history</p>
-            {relevantChecks.length === 0 ? <p className="field-empty-note">No measurements recorded yet for this node.</p> : (
+            <h3>Past measurements</h3>
+            {relevantChecks.length === 0 ? <p className="field-empty-note">None yet.</p> : (
               <ul className="field-history">
                 {relevantChecks.map(check => {
                   const v = varianceForRow(check);
@@ -255,7 +254,7 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
                     <div>
                       <b>{new Date(check.timestamp).toLocaleString()}</b>
                       {level && <span className={`field-history-flag field-history-flag-${level}`}>{level}</span>}
-                      <small>{visibleMeasureFields.map(f => `${f.label}: ${check.measured[f.key] ?? '—'}${f.suffix ?? ''}`).join(' · ')}</small>
+                      <small>{visibleMeasureFields.map(f => `${f.label}: ${check.measured[f.key] ?? 'n/a'}${f.suffix ?? ''}`).join(', ')}</small>
                       {check.note && <small className="field-history-note">“{check.note}”</small>}
                     </div>
                     <button type="button" className="row-icon danger" aria-label="Delete measurement" onClick={() => removeCheck(check.id)}><Trash2 size={14}/></button>

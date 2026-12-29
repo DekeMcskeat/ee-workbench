@@ -60,14 +60,14 @@ export function calcConduitFill(input: ConduitFillInput): CalcResult<ConduitFill
     warnings.push({
       level: 'violation',
       message: `Conduit fill exceeds ${(limitPct * 100).toFixed(0)}% limit by ${marginPct.toFixed(1)}%. ${
-        marginPct < 2 ? 'This is a boundary case — recompute with exact manufacturer conductor OD if this is a close call.' : ''
+        marginPct < 2 ? 'This is very close, so recheck with the actual wire diameter from the manufacturer.' : ''
       } Upsize conduit or reduce conductor count.`,
       codeRef: { standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 1' },
     });
   } else if ((allowedArea - totalArea) / allowedArea < 0.02) {
     warnings.push({
       level: 'info',
-      message: `Fill is within 2% of the limit (boundary case) — consider the next trade size up for pull-tension margin.`,
+      message: `Fill is within 2% of the limit. The next trade size up would be easier to pull.`,
     });
   }
 

@@ -13,6 +13,7 @@ import { PDFDocument, PDFFont, PDFPage, StandardFonts, rgb } from 'pdf-lib';
 import type { CalcWarning, Assumption, CodeReference, TraceStep } from '../domain/trace';
 import type { FieldCheckHistoryRow } from '../calc/fieldVariance';
 import type { PanelCircuit, PanelBalanceResult } from '../calc/panelBalance';
+import { plainFormula, stepValue } from './formula';
 import { brandName, type BomEntry, type ReportBranding } from './csv';
 
 export interface CalcPackageParams {
@@ -47,7 +48,7 @@ function formatCodeRef(r: CodeReference): string {
 
 /** Readable stand-ins for symbols the built-in PDF fonts can't draw. */
 const PDF_SUBSTITUTES: Record<string, string> = {
-  '\u03a9': 'ohm', '\u2126': 'ohm', '√': 'sqrt', 'φ': 'ph', 'Φ': 'ph', 'θ': 'theta', 'Δ': 'delta', '≤': '<=', '≥': '>=', '≈': '~', '→': '->', '−': '-',
+  '\u03a9': 'ohm', '\u2126': 'ohm', '√': 'sqrt', 'φ': 'ph', 'Φ': 'ph', 'θ': 'theta', 'α': 'alpha', 'Σ': 'sum ', 'Δ': 'delta', '≤': '<=', '≥': '>=', '≈': '~', '→': '->', '−': '-',
 };
 
 /**
@@ -138,24 +139,24 @@ class PdfWriter {
 
 export async function generateCalcPackagePdf(p: CalcPackageParams): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`${p.projectName} — ${p.nodeName} — ${p.calcLabel}`);
+  doc.setTitle(`${p.projectName}, ${p.nodeName}, ${p.calcLabel}`);
   doc.setProducer('EE Workbench');
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const w = new PdfWriter(doc, font, bold);
 
-  w.text(`${brandName(p.branding).toUpperCase()} — CALCULATION PACKAGE`, { size: 16, bold: true, gap: 24 });
+  w.text(`${brandName(p.branding).toUpperCase()}: CALCULATION`, { size: 16, bold: true, gap: 24 });
   w.text(`${p.projectName}  ·  ${p.nodeName}  ·  ${p.calcLabel}`, { size: 11, gap: 16 });
   w.text(`Generated ${p.generatedAt.toLocaleString()}   ·   Engine v${p.engineVersion}   ·   NEC 2026 references (confirm against your adopted code book)`, { size: 8.5, color: MUTED, gap: 18 });
   if (p.branding?.licenseOrContact) w.text(p.branding.licenseOrContact, { size: 8.5, color: MUTED, gap: 18 });
   w.rule();
 
-  w.text('CALCULATION TRACE', { size: 12, bold: true, gap: 18 });
+  w.text('STEPS', { size: 12, bold: true, gap: 18 });
   p.trace.forEach((step, i) => {
     w.text(`${i + 1}. ${step.step}`, { size: 10, bold: true, gap: 13 });
-    if (step.formulaLatex) w.text(`Formula: ${step.formulaLatex}`, { size: 8.5, color: MUTED, gap: 11 });
+    if (step.formulaLatex) w.text(`Formula: ${plainFormula(step.formulaLatex)}`, { size: 8.5, color: MUTED, gap: 11 });
     if (step.substitution) w.text(`Substitution: ${step.substitution}`, { size: 8.5, color: MUTED, gap: 11 });
-    w.text(`Result: ${step.resultValue}${step.resultUnit ? ' ' + step.resultUnit : ''}`, { size: 9.5, gap: 11 });
+    w.text(`Result: ${stepValue(step.resultValue)}${step.resultUnit ? ' ' + step.resultUnit : ''}`, { size: 9.5, gap: 11 });
     if (step.codeRefs && step.codeRefs.length) {
       w.text(`Code refs: ${step.codeRefs.map(formatCodeRef).join('; ')}`, { size: 8, color: MUTED, gap: 15 });
     } else {
@@ -182,10 +183,10 @@ export async function generateCalcPackagePdf(p: CalcPackageParams): Promise<Uint
   if (p.fieldCheckHistory && p.fieldCheckHistory.length > 0) {
     w.rule();
     w.text('FIELD VERIFICATION HISTORY', { size: 12, bold: true, gap: 18 });
-    w.text('Commissioning/as-built measurements recorded from the Field view, compared against this design calculation. Design data itself is never overwritten by a field measurement.', { size: 8.5, color: MUTED, gap: 14 });
+    w.text('Measurements taken in the field, compared with this calculation.', { size: 8.5, color: MUTED, gap: 14 });
     for (const row of p.fieldCheckHistory) {
       const levelTag = row.warningLevel ? `[${row.warningLevel.toUpperCase()}] ` : '';
-      w.text(`${levelTag}${new Date(row.timestamp).toLocaleString()} — design ${row.designValue.toFixed(2)}, measured ${row.measuredValue.toFixed(2)}, variance ${fmtVariancePct(row.percentVariance)}`, { size: 9, bold: true, gap: 12 });
+      w.text(`${levelTag}${new Date(row.timestamp).toLocaleString()}: design ${row.designValue.toFixed(2)}, measured ${row.measuredValue.toFixed(2)}, variance ${fmtVariancePct(row.percentVariance)}`, { size: 9, bold: true, gap: 12 });
       if (row.note) w.text(`Note: ${row.note}`, { size: 8.5, color: MUTED, gap: 13 });
       else w.space(4);
     }
@@ -226,13 +227,13 @@ const PHASE_CONFIG_LABEL: Record<'1ph_3w' | '3ph_4w', string> = {
  */
 export async function generatePanelDirectoryPdf(p: PanelDirectoryParams): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`${p.projectName} — ${p.panelName} — Panel Directory`);
+  doc.setTitle(`${p.projectName}, ${p.panelName}, Panel Directory`);
   doc.setProducer('EE Workbench');
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const w = new PdfWriter(doc, font, bold);
 
-  w.text(`${brandName(p.branding).toUpperCase()} — PANEL DIRECTORY`, { size: 16, bold: true, gap: 24 });
+  w.text(`${brandName(p.branding).toUpperCase()}: PANEL DIRECTORY`, { size: 16, bold: true, gap: 24 });
   w.text(`${p.projectName}  ·  ${p.panelName}`, { size: 11, gap: 16 });
   w.text(`Generated ${p.generatedAt.toLocaleString()}`, { size: 8.5, color: MUTED, gap: 18 });
   if (p.branding?.licenseOrContact) w.text(p.branding.licenseOrContact, { size: 8.5, color: MUTED, gap: 18 });
@@ -260,7 +261,7 @@ export async function generatePanelDirectoryPdf(p: PanelDirectoryParams): Promis
       { text: c.name, width: 230 },
       { text: c.tap, width: 60 },
       { text: c.va.toFixed(0), width: 80 },
-      { text: c.breakerA ? `${c.breakerA} A` : '—', width: 80 },
+      { text: c.breakerA ? `${c.breakerA} A` : '', width: 80 },
     ]);
   });
   w.space(6);
@@ -269,10 +270,10 @@ export async function generatePanelDirectoryPdf(p: PanelDirectoryParams): Promis
   w.text('PHASE TOTALS', { size: 12, bold: true, gap: 16 });
   w.text(`A = ${p.balance.phaseVa.A.toFixed(0)} VA   B = ${p.balance.phaseVa.B.toFixed(0)} VA${p.phaseConfig === '3ph_4w' ? `   C = ${p.balance.phaseVa.C.toFixed(0)} VA` : ''}`, { size: 10, gap: 14 });
   w.text(`Total connected load: ${p.balance.totalVa.toFixed(0)} VA`, { size: 10, gap: 14 });
-  w.text(`Phase imbalance: ${p.balance.imbalancePct.toFixed(1)}%${p.balance.imbalancePct > 20 ? ' (exceeds the 20% engineering guideline — see the calc audit trail)' : ''}`, { size: 10, gap: 18 });
+  w.text(`Phase imbalance: ${p.balance.imbalancePct.toFixed(1)}%${p.balance.imbalancePct > 20 ? ' (over the 20% guideline)' : ''}`, { size: 10, gap: 18 });
 
   w.rule();
-  w.text('Design-aid summary generated from the office calculation — confirm against the physically installed panel before taping inside the enclosure.', { size: 8, color: MUTED, gap: 12 });
+  w.text('From the design calculation. Check it against the installed panel before posting it.', { size: 8, color: MUTED, gap: 12 });
 
   return doc.save();
 }
@@ -287,13 +288,13 @@ export interface BomPdfParams {
 /** Project-wide Schedule (bill of materials) — one flat table across every node in the project, from each node's already-cached spec summary (see ui/src/nodeTools.ts's `bomRowsForNode`), not a per-node calc-package export. */
 export async function generateBomPdf(p: BomPdfParams): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setTitle(`${p.projectName} — Schedule / Bill of Materials`);
+  doc.setTitle(`${p.projectName}, Schedule`);
   doc.setProducer('EE Workbench');
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const w = new PdfWriter(doc, font, bold);
 
-  w.text(`${brandName(p.branding).toUpperCase()} — SCHEDULE / BILL OF MATERIALS`, { size: 16, bold: true, gap: 24 });
+  w.text(`${brandName(p.branding).toUpperCase()}: SCHEDULE`, { size: 16, bold: true, gap: 24 });
   w.text(p.projectName, { size: 11, gap: 16 });
   w.text(`Generated ${p.generatedAt.toLocaleString()}`, { size: 8.5, color: MUTED, gap: 18 });
   if (p.branding?.licenseOrContact) w.text(p.branding.licenseOrContact, { size: 8.5, color: MUTED, gap: 18 });

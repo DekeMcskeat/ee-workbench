@@ -91,7 +91,7 @@ export function calcPanelBalance(input: PanelBalanceInput): CalcResult<PanelBala
     substitution: activePhases.map(p => `${p}=${phaseVa[p].toFixed(0)}VA`).join(', '),
     resultValue: totalVa,
     resultUnit: 'VA',
-    codeRefs: [{ standard: 'NEC', edition: '2026', section: 'Article 408', note: 'Panelboards are governed by Article 408; the numeric imbalance% threshold below is engineering practice, not an NEC-mandated value — see the trace step below.' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', section: 'Article 408', note: 'Panelboards are governed by Article 408; the numeric imbalance% threshold below is engineering practice, not an NEC value.' }],
   });
   trace.push({
     step: 'Phase imbalance',
@@ -106,7 +106,7 @@ export function calcPanelBalance(input: PanelBalanceInput): CalcResult<PanelBala
   if (imbalancePct > 20) {
     warnings.push({
       level: 'warning',
-      message: `Phase imbalance (${imbalancePct.toFixed(1)}%) exceeds the common 20% engineering guideline for balanced panel loading. This is a design recommendation, not an NEC violation — rebalance circuit taps if practical.`,
+      message: `Phase imbalance (${imbalancePct.toFixed(1)}%) exceeds the common 20% engineering guideline for balanced panel loading. This is not an NEC rule. Move circuits between phases if you can.`,
     });
   }
 

@@ -43,7 +43,7 @@ export function ambientCorrectionFactor(ambientC: number, tempRating: TempRating
   if (Number.isNaN(f)) {
     throw new OutOfTableRangeError(
       'NEC Table 310.15(B)(1)(1)',
-      `no correction factor tabulated for ${tempRating}°C insulation at ${ambientC}°C ambient — conductor is not rated for use at this ambient`
+      `no correction factor tabulated for ${tempRating}°C insulation at ${ambientC}°C ambient; the wire is not rated for it`
     );
   }
   return f;

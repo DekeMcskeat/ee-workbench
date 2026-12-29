@@ -4,12 +4,12 @@
  * no schema/migration is needed. Used for the Field view's "jump to this
  * node" deep link, which is plain text you could hand-type, paste, or
  * encode into a QR code externally (this app doesn't generate the QR
- * image itself — see README "Next steps").
+ * image itself).
  *
  * Scope note: the hash link only encodes the node, not its project, so
  * "jump to" resolves against whichever project is currently loaded in the
  * browser tab — consistent with this app's single-browser, no-sync
- * persistence model (see README "Known gaps").
+ * persistence model.
  */
 const HASH_PREFIX = '#field/';
 

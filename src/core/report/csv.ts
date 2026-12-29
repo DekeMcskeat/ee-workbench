@@ -1,3 +1,4 @@
+import { plainFormula } from './formula';
 import Papa from 'papaparse';
 import type { PanelCircuit, PanelBalanceResult } from '../calc/panelBalance';
 import type { FieldCheckHistoryRow } from '../calc/fieldVariance';
@@ -78,7 +79,7 @@ export function calcTraceCsv(result: CalcResult<unknown>, branding?: ReportBrand
   const rows = result.trace.map((s, i) => ({
     'Step #': i + 1,
     Step: s.step,
-    Formula: s.formulaLatex ?? '',
+    Formula: s.formulaLatex ? plainFormula(s.formulaLatex) : '',
     Substitution: s.substitution ?? '',
     Result: s.resultValue,
     Unit: s.resultUnit ?? '',

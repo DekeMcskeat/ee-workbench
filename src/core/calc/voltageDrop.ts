@@ -102,14 +102,14 @@ export function calcVoltageDrop(input: VoltageDropInput): CalcResult<VoltageDrop
   } else {
     warnings.push({
       level: 'info',
-      message: `Approximate method skipped — no circular-mil reference for size '${input.size}'.`,
+      message: `K-factor check skipped: no circular-mil value for size '${input.size}'.`,
     });
   }
 
   if (input.targetPctVd !== undefined && pctVdExact > input.targetPctVd) {
     warnings.push({
       level: 'warning',
-      message: `%VD (exact, ${pctVdExact.toFixed(2)}%) exceeds target of ${input.targetPctVd}%. This is a recommendation (NEC Informational Note), not a code violation — verify against project-specific requirements.`,
+      message: `%VD (exact, ${pctVdExact.toFixed(2)}%) is over the ${input.targetPctVd}% target. Voltage drop limits are a recommendation in the NEC, not a requirement.`,
       codeRef: { standard: 'NEC', edition: '2026', section: '210.19 IN / 215.4(A)(2) IN 2' },
     });
   }

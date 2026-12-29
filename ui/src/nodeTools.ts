@@ -69,7 +69,7 @@ export interface BomRow {
 export interface SubTool {
   id: string;
   label: string;
-  eyebrow: string;
+  reference?: string;
   blurb: string;
   defaultData: Record<string, any>;
   fields: FieldDef[];
@@ -115,7 +115,7 @@ export function runSubTool(tool: SubTool, node: OneLineNode, nodes: OneLineNode[
     node, parent: nodes.find(n => n.id === node.parentId) ?? null, children: nodes.filter(n => n.parentId === node.id),
   });
   if (hasNonFiniteNumber(out.result)) {
-    throw new InputValidationError('One of the fields above (often a value left at zero) makes this calculation undefined — check for a 0 that should be a real value, such as a voltage or length.');
+    throw new InputValidationError('One of the values above cannot be zero. Check the voltage and length.');
   }
   return out;
 }
@@ -124,7 +124,7 @@ export function runSubTool(tool: SubTool, node: OneLineNode, nodes: OneLineNode[
 export function panelCircuits(children: OneLineNode[], manualCircuits: PanelCircuit[] = []): PanelCircuit[] {
   const loads = children.filter(c => c.type === 'load').map((c): PanelCircuit => {
     const d = subToolData(c, loadBranchTool);
-    if (d.va === '' || d.va === null || !Number.isFinite(+d.va)) throw new InputValidationError(`Enter a VA for "${c.name}" — this panel's totals would be wrong without it.`);
+    if (d.va === '' || d.va === null || !Number.isFinite(+d.va)) throw new InputValidationError(`Enter a VA for "${c.name}". The panel totals need it.`);
     return { name: c.name, va: +d.va, tap: d.tap as PanelPhaseTap, breakerA: d.breakerA ? +d.breakerA : undefined };
   });
   // Motors are 3-phase everywhere in this UI, so they always span all three
@@ -199,8 +199,10 @@ export function resolveParentFaultCurrent(parent: OneLineNode | null, nodes: One
   }
 }
 
+export const lraSourceLabel: Record<string, string> = { nameplate: 'nameplate', code_letter: 'code letter', design_letter_rule_of_thumb: 'estimate' };
+
 const utilityTool: SubTool = {
-  id: 'source', label: 'Source parameters', eyebrow: 'ONE-LINE SOURCE', blurb: 'Utility (or other upstream) source voltage and available fault current feeding this one-line.',
+  id: 'source', label: 'Source', blurb: 'Voltage and fault current where the system starts.',
   defaultData: { sourceVoltage: '480', availableFaultCurrentA: '25000' },
   fields: [
     { key: 'sourceVoltage', label: 'Source voltage', type: 'number', suffix: 'V' },
@@ -220,7 +222,7 @@ const utilityTool: SubTool = {
 };
 
 const transformerTool: SubTool = {
-  id: 'transformer', label: 'Transformer sizing', eyebrow: 'TABLE 450.5(B)', blurb: 'FLA and point-to-point available fault current at the secondary.',
+  id: 'transformer', label: 'Transformer sizing', reference: 'Infinite-bus method', blurb: 'Full-load amps and fault current at the secondary.',
   defaultData: { kva: '1000', primaryVoltage: '13800', secondaryVoltage: '480', phase: '3ph', percentZ: '5.75' },
   fields: [
     { key: 'kva', label: 'Rating', type: 'number', suffix: 'kVA' },
@@ -242,7 +244,7 @@ const transformerTool: SubTool = {
 };
 
 const panelLoadTool: SubTool = {
-  id: 'load', label: 'Load calc', eyebrow: 'TABLE 120.42(A) · 120.14(I) · 430.250', blurb: "This panel's own connected load (lighting, receptacles, misc., one motor).",
+  id: 'load', label: 'Load', reference: 'NEC 120.14, 120.42, Table 430.250', blurb: "Lighting, receptacles, equipment and one motor on this panel.",
   defaultData: { occupancy: 'office', areaFt2: '2000', receptacleYokeCount: '40', miscVa: '10000', includeMotor: false, motorHp: '3', motorVoltage: '208' },
   fields: [
     { key: 'occupancy', label: 'Occupancy (120.42(A))', type: 'select', options: occupancies },
@@ -262,7 +264,7 @@ const panelLoadTool: SubTool = {
 };
 
 const panelBalanceTool: SubTool = {
-  id: 'balance', label: 'Phase balance', eyebrow: 'PANEL SCHEDULE', blurb: 'A/B/C phase loading, auto-populated from this panel\'s branch-circuit children.',
+  id: 'balance', label: 'Phase balance', blurb: 'Load on each phase, added up from the circuits below this panel.',
   defaultData: { phaseConfig: '3ph_4w', manualCircuits: [] as PanelCircuit[], voltage: '', mainRatingA: '' },
   fields: [],
   custom: true,
@@ -277,16 +279,16 @@ const panelBalanceTool: SubTool = {
   ],
   fieldCheck: {
     fields: [
-      { key: 'currentA', label: 'Measured current — Phase A', suffix: 'A' },
-      { key: 'currentB', label: 'Measured current — Phase B', suffix: 'A' },
-      { key: 'currentC', label: 'Measured current — Phase C', suffix: 'A', showIf: (d) => d.phaseConfig !== '1ph_3w' },
+      { key: 'currentA', label: 'Measured current, phase A', suffix: 'A' },
+      { key: 'currentB', label: 'Measured current, phase B', suffix: 'A' },
+      { key: 'currentC', label: 'Measured current, phase C', suffix: 'A', showIf: (d) => d.phaseConfig !== '1ph_3w' },
     ],
     computeVariance: (design, fieldCheck, subData) => calcPanelBalanceVariance(design, subData.phaseConfig, fieldCheck),
   },
 };
 
 const feederConductorTool: SubTool = {
-  id: 'conductor', label: 'Conductor sizing', eyebrow: 'TABLE 310.16 · 310.15 · 250.122', blurb: 'Iterative ampacity + voltage-drop sizing, EGC and OCPD.',
+  id: 'conductor', label: 'Conductor sizing', reference: 'NEC 310.15, 310.16, 250.122', blurb: 'Wire, breaker and ground size for this feeder.',
   defaultData: { continuousAmps: '80', noncontinuousAmps: '0', material: 'Cu', insulationRatedTemp: '90', terminationTempRating: '75', ambientTempC: '30', cccCount: '3', targetPctVd: '3', phase: '3ph', lengthFt: '150', conduitMagnetic: 'false', powerFactor: '0.9', nominalVoltage: '480', conductorOperatingTempC: '75', parallelSets: '1' },
   fields: [
     { key: 'continuousAmps', label: 'Continuous load', type: 'number', suffix: 'A' },
@@ -312,8 +314,8 @@ const feederConductorTool: SubTool = {
     lengthFt: +data.lengthFt, conduitMagnetic: parseRaceway(data.conduitMagnetic), powerFactor: +data.powerFactor,
     nominalVoltage: +data.nominalVoltage, conductorOperatingTempC: +data.conductorOperatingTempC, parallelSets: +data.parallelSets,
   }),
-  metric: (r) => ({ value: r.chosenSize, unit: conductorSizeUnit(r.chosenSize), label: `chosen size · ${r.iterations} iteration${r.iterations === 1 ? '' : 's'}` }),
-  rows: (r) => [{ label: 'Design current', value: `${r.designCurrent.toFixed(1)} A` }, { label: 'Ampacity (per set)', value: `${r.finalAmpacity.toFixed(1)} A` }, { label: '%VD (exact)', value: `${r.pctVdExact.toFixed(2)}%` }, { label: 'EGC size', value: conductorSizeLabel(r.egcSize) }, { label: 'OCPD', value: `${r.ocpdSize} A` }],
+  metric: (r) => ({ value: r.chosenSize, unit: conductorSizeUnit(r.chosenSize), label: 'wire size' }),
+  rows: (r) => [{ label: 'Design current', value: `${r.designCurrent.toFixed(1)} A` }, { label: 'Ampacity (per set)', value: `${r.finalAmpacity.toFixed(1)} A` }, { label: 'Voltage drop', value: `${r.pctVdExact.toFixed(2)}%` }, { label: 'Ground (EGC)', value: conductorSizeLabel(r.egcSize) }, { label: 'Breaker (OCPD)', value: `${r.ocpdSize} A` }],
   bomRow: ({ result }) => [
     { label: 'Conductor size', value: typeof result?.chosenSize === 'string' ? conductorSizeLabel(result.chosenSize) : 'not yet calculated' },
     { label: 'OCPD', value: typeof result?.ocpdSize === 'number' ? `${result.ocpdSize} A` : 'not yet calculated' },
@@ -325,21 +327,21 @@ const feederConductorTool: SubTool = {
 };
 
 const feederSccTool: SubTool = {
-  id: 'scc', label: 'Fault current', eyebrow: 'POINT-TO-POINT METHOD', blurb: 'Downstream available fault current at the far end of this feeder, and an interrupting-rating check.',
+  id: 'scc', label: 'Fault current', reference: 'Point-to-point method (Eaton/Bussmann)', blurb: 'Fault current at the far end of this feeder.',
   defaultData: { upstreamIsc: '20000', lineToLineVoltage: '', conductorConstantC: '', lengthFt: '100', parallelSets: '1', includeMotorContribution: false, totalMotorFla: '0', deviceInterruptingRating: '' },
   fields: [
     { key: 'upstreamIsc', label: 'Upstream available fault current', type: 'number', suffix: 'A', pull: 'faultCurrent' },
     { key: 'lineToLineVoltage', label: 'System voltage (line-to-line)', type: 'number', suffix: 'V' },
-    { key: 'conductorConstantC', label: 'Conductor constant C (from a verified point-to-point table, e.g. Bussmann SPD)', type: 'number' },
+    { key: 'conductorConstantC', label: 'C value (from Bussmann or similar tables)', type: 'number' },
     { key: 'lengthFt', label: 'One-way length', type: 'number', suffix: 'ft' },
     { key: 'parallelSets', label: 'Parallel sets', type: 'number' },
-    { key: 'includeMotorContribution', label: 'Include motor contribution (4x FLA, engineering approximation)', type: 'checkbox', span2: true },
+    { key: 'includeMotorContribution', label: 'Add motor contribution (4 × FLA estimate)', type: 'checkbox', span2: true },
     { key: 'totalMotorFla', label: 'Total downstream motor FLA', type: 'number', suffix: 'A', showIf: (d) => d.includeMotorContribution },
-    { key: 'deviceInterruptingRating', label: 'Device interrupting rating (optional check)', type: 'number', suffix: 'A', optional: true },
+    { key: 'deviceInterruptingRating', label: 'Device interrupting rating (optional)', type: 'number', suffix: 'A', optional: true },
   ],
   run: (data) => {
     if (!data.conductorConstantC) {
-      throw new Error('Enter a verified point-to-point conductor constant C for this size/material — this build does not fabricate a default (see README: transformer.ts C-value gap). Common references: IEEE/Bussmann point-to-point method tables.');
+      throw new Error('Enter the C value for this wire. You can find it in the Bussmann or IEEE point-to-point tables.');
     }
     const out = calcDownstreamScc({
       upstreamIsc: +data.upstreamIsc, lengthFt: +data.lengthFt, lineToLineVoltage: +data.lineToLineVoltage,
@@ -359,12 +361,12 @@ const feederSccTool: SubTool = {
 };
 
 const motorTool: SubTool = {
-  id: 'motor', label: 'Motor starting', eyebrow: 'TABLE 430.250 · NEMA MG 1', blurb: 'Starting current and voltage dip at the motor terminals and upstream bus.',
+  id: 'motor', label: 'Motor starting', reference: 'NEC Table 430.250, NEMA MG 1', blurb: 'Starting current, and voltage dip at the motor and upstream.',
   defaultData: { hp: '50', voltage: '460', lraSource: 'design_letter', nameplateLra: '', nemaDesignLetter: 'B', startingMethod: 'DOL', currentLimitMultipleOfFlc: '4', sourceAvailableFaultCurrentA: '25000', feederMaterial: 'Cu', feederSize: '1/0', lengthFt: '100', conduitMagnetic: 'true', conductorOperatingTempC: '75', parallelSets: '1' },
   fields: [
     { key: 'hp', label: 'Motor HP', type: 'number' },
     { key: 'voltage', label: 'System voltage', type: 'select', options: motorVoltages.map(v => ({ value: v, label: `${v}V, 3-phase` })) },
-    { key: 'lraSource', label: 'LRA source', type: 'select', options: [{ value: 'design_letter', label: 'NEMA design-letter rule of thumb' }, { value: 'nameplate', label: 'Manufacturer nameplate' }] },
+    { key: 'lraSource', label: 'LRA source', type: 'select', options: [{ value: 'design_letter', label: 'Estimate from NEMA design letter' }, { value: 'nameplate', label: 'Manufacturer nameplate' }] },
     { key: 'nameplateLra', label: 'Nameplate LRA', type: 'number', suffix: 'A', showIf: (d) => d.lraSource === 'nameplate' },
     { key: 'nemaDesignLetter', label: 'NEMA design letter', type: 'select', options: [{ value: 'B', label: 'B (~6-7x FLC)' }, { value: 'C', label: 'C (~4.5-5x FLC)' }, { value: 'D', label: 'D (~6-8x FLC)' }], showIf: (d) => d.lraSource !== 'nameplate' },
     { key: 'startingMethod', label: 'Starting method', type: 'select', options: [{ value: 'DOL', label: 'Across-the-line (DOL)' }, { value: 'star_delta', label: 'Star-delta' }, { value: 'soft_start', label: 'Soft starter' }, { value: 'VFD', label: 'VFD' }] },
@@ -387,7 +389,7 @@ const motorTool: SubTool = {
     feeder: { size: data.feederSize, material: data.feederMaterial, lengthFt: +data.lengthFt, conduitMagnetic: parseRaceway(data.conduitMagnetic), conductorOperatingTempC: +data.conductorOperatingTempC, parallelSets: +data.parallelSets },
   }),
   metric: (r) => ({ value: r.terminalVoltageDipPct.toFixed(2), unit: '%', label: 'terminal starting dip', danger: r.terminalVoltageDipPct > 15 }),
-  rows: (r) => [{ label: 'FLC', value: `${r.flc.toFixed(1)} A` }, { label: `LRA (${r.lraSource.replace(/_/g, ' ')})`, value: `${r.lra.toFixed(1)} A` }, { label: 'Actual starting current', value: `${r.actualStartingCurrent.toFixed(1)} A` }, { label: 'Bus dip', value: `${r.busVoltageDipPct.toFixed(2)}%` }],
+  rows: (r) => [{ label: 'FLC', value: `${r.flc.toFixed(1)} A` }, { label: `LRA (${lraSourceLabel[r.lraSource] ?? r.lraSource})`, value: `${r.lra.toFixed(1)} A` }, { label: 'Actual starting current', value: `${r.actualStartingCurrent.toFixed(1)} A` }, { label: 'Bus dip', value: `${r.busVoltageDipPct.toFixed(2)}%` }],
   // HP/voltage are the motor's entered nameplate spec — MotorStartingResult
   // doesn't echo them back (only computed FLC/LRA/dip values), so this
   // reads the node's persisted input data instead.
@@ -395,18 +397,18 @@ const motorTool: SubTool = {
 };
 
 const loadBranchTool: SubTool = {
-  id: 'branch', label: 'Branch circuit', eyebrow: 'PANEL SCHEDULE INPUT', blurb: "This circuit's VA and phase tap — feeds its parent panel's Phase Balance tab automatically.",
+  id: 'branch', label: 'Branch circuit', blurb: "Load and phase for this circuit. The panel above picks these up.",
   defaultData: { va: '1500', tap: 'A', continuous: false, breakerA: '' },
   fields: [
     { key: 'va', label: 'Load', type: 'number', suffix: 'VA' },
     { key: 'tap', label: 'Phase tap', type: 'select', options: ['A', 'B', 'C', 'AB', 'BC', 'CA', 'ABC'].map(t => ({ value: t, label: t })) },
     { key: 'continuous', label: 'Continuous load (3+ hours)', type: 'checkbox', span2: true },
-    { key: 'breakerA', label: 'Breaker/OCPD rating (as installed, for the panel directory — optional)', type: 'number', suffix: 'A', optional: true },
+    { key: 'breakerA', label: 'Installed breaker (optional)', type: 'number', suffix: 'A', optional: true },
   ],
   run: (data) => wrapAsResult(
     [{ label: 'Branch load', value: +data.va, unit: 'VA' }, { label: 'Phase tap', value: data.tap }],
     { va: +data.va, tap: data.tap, continuous: !!data.continuous, breakerA: data.breakerA ? +data.breakerA : undefined },
-    'Single branch-circuit VA as entered — feeds the parent panel\'s Phase Balance tab automatically. Apply 125% continuous-load factor upstream, at the feeder/OCPD sizing step, per 210.19(A)(1) and 215.4(A)(1).',
+    'Load as entered. If it is continuous, apply 125% when sizing the wire and breaker (210.19(A)(1), 215.4(A)(1)).',
   ),
   metric: (r) => ({ value: r.va.toFixed(0), unit: 'VA', label: 'branch load' }),
   rows: (r) => [{ label: 'Phase tap', value: r.tap }, { label: 'Continuous', value: r.continuous ? 'Yes' : 'No' }, { label: 'Breaker/OCPD', value: r.breakerA ? `${r.breakerA} A` : 'not entered' }],
