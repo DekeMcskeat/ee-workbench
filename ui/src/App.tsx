@@ -15,7 +15,8 @@ import { ALLOWED_CHILDREN, NODE_TYPE_LABEL, type NodeType, type OneLineNode } fr
 import { listNodesForProject, createNode, updateNodeData, updateNodeResult, renameNode as renameNodeStore, deleteNode as deleteNodeStore } from '../../src/core/persistence/nodeStore';
 import { exportProjectBackup, importProjectBackup } from '../../src/core/persistence/projectBackup';
 import { conductorSizeLabel, conductorSizeUnit } from '../../src/core/tables/table310_16';
-import { NODE_TOOLS, lraSourceLabel, resolveParentFaultCurrent, motorChildVa, liveBomRows, panelCircuits, runSubTool, subToolData, type FieldDef, type SubTool } from './nodeTools';
+import { editInput, linkedInputs, type Link } from './links';
+import { NODE_TOOLS, lraSourceLabel, motorChildVa, liveBomRows, panelCircuits, runSubTool, subToolData, type FieldDef, type SubTool } from './nodeTools';
 import { resultStatus } from './resultStatus';
 import type { PanelCircuit } from '../../src/core/calc/panelBalance';
 import { panelScheduleCsv, calcTraceCsv, fieldCheckHistoryCsv, bomCsv, type BomEntry } from '../../src/core/report/csv';
@@ -42,7 +43,7 @@ const TOOLS: { id: Tool; label: string; reference: string; blurb: string }[] = [
 ];
 
 const VIEWS: { id: View; label: string; blurb: string }[] = [
-  { id: 'oneline', label: 'One-line', blurb: 'Build the system from the utility down. Fault current and panel loads carry through.' },
+  { id: 'oneline', label: 'One-line', blurb: 'Build the system from the utility down. Loads, voltage and fault current carry through.' },
   { id: 'workbench', label: 'Calculators', blurb: 'Quick checks that aren’t part of a project. Nothing here is saved.' },
   { id: 'field', label: 'Field', blurb: 'Record measurements and compare them with the design.' },
   { id: 'schedule', label: 'Schedule', blurb: 'Everything in the project, in one list.' },
@@ -183,13 +184,14 @@ export function App() {
   const childNodes = selectedNode ? nodes.filter(n => n.parentId === selectedNode.id) : [];
   const availableTools: SubTool[] = selectedNode ? NODE_TOOLS[selectedNode.type] : [];
   const activeSubTool: SubTool | null = availableTools.find(t => t.id === subToolId) ?? availableTools[0] ?? null;
-  const isNamespaced = availableTools.length > 1;
-  const subData: Record<string, any> = selectedNode && activeSubTool ? subToolData(selectedNode, activeSubTool) : {};
+  const inputs = selectedNode && activeSubTool ? linkedInputs(selectedNode, activeSubTool, nodes) : null;
+  const subData: Record<string, any> = inputs?.data ?? {};
 
-  const updateSubField = (key: string, value: any) => {
+  /** Without a value, goes back to the one linked from the system. */
+  const updateSubField = (key: string, value?: any) => {
     if (!selectedNode || !activeSubTool) return;
-    const newSubData = { ...subData, [key]: value };
-    const newData = isNamespaced ? { ...(selectedNode.data as any), [activeSubTool.id]: newSubData } : newSubData;
+    const newSubData = editInput(selectedNode, activeSubTool, nodes, key, value);
+    const newData = availableTools.length > 1 ? { ...(selectedNode.data as any), [activeSubTool.id]: newSubData } : newSubData;
     void updateNodeData(selectedNode.id, newData);
     setNodes(nds => nds.map(n => n.id === selectedNode.id ? { ...n, data: newData } : n));
   };
@@ -209,8 +211,8 @@ export function App() {
     } catch (error) {
       return { error: presentError(error) };
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNode?.id, activeSubTool?.id, JSON.stringify(subData), JSON.stringify(childNodes.map(c => ({ id: c.id, data: c.data })))]);
+    // Any item can affect this one through its links, so depend on all of them.
+  }, [selectedNode, activeSubTool, nodes]);
 
   useEffect(() => {
     if (!selectedNode || !activeSubTool || !onelineResult) return;
@@ -250,10 +252,6 @@ export function App() {
     }
   };
   const toggleExpand = (id: string) => setExpanded(prev => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
-
-  const pullValue = activeSubTool?.fields.some(f => f.pull === 'faultCurrent') ? resolveParentFaultCurrent(parentNode, nodes) : undefined;
-  const pullFieldKey = activeSubTool?.fields.find(f => f.pull === 'faultCurrent')?.key;
-  const handlePull = () => { if (pullFieldKey !== undefined && pullValue !== undefined) updateSubField(pullFieldKey, String(pullValue)); };
 
   /** Field-check history for the currently selected node+sub-tool, compared against the live design result — used by both exports to add an optional extra section, never a separate report. */
   const fieldCheckHistoryForExport = async (): Promise<FieldCheckHistoryRow[]> => {
@@ -521,7 +519,7 @@ export function App() {
                 onRemoveRow={(i) => updateSubField('manualCircuits', (subData.manualCircuits ?? []).filter((_: any, idx: number) => idx !== i))}
                 onUpdateChildTap={updateChildTap} onChangeField={updateSubField} />
             ) : (
-              <NodeForm fields={activeSubTool.fields} data={subData} onChange={updateSubField} pullValue={pullValue} onPull={handlePull} />
+              <NodeForm fields={activeSubTool.fields} data={subData} onChange={updateSubField} links={inputs?.links ?? {}} own={inputs?.own ?? []} />
             )}
             <p className="form-footer">Changes save as you type.</p>
           </>}
@@ -573,7 +571,17 @@ function NodeTreeItem({ node, ...props }: TreeSharedProps & { node: OneLineNode 
 
 // ---------------- Generic node form ----------------
 
-function NodeForm({ fields, data, onChange, pullValue, onPull }: { fields: FieldDef[]; data: Record<string, any>; onChange: (key: string, value: any) => void; pullValue?: number; onPull: () => void }) {
+/** Says where a linked value came from, or offers it when the user typed their own. */
+function LinkNote({ link, own, value, suffix, label, onRelink }: { link: Link; own: boolean; value: any; suffix?: string; label: string; onRelink: () => void }) {
+  if (link.value === undefined) return !own && link.problem ? <small className="link-note">{link.problem}</small> : null;
+  if (!own) return <small className="link-note">From {link.from}</small>;
+  if (link.offer === '') return null;
+  const offer = link.offer ?? `${(+link.value).toLocaleString()}${suffix ? ` ${suffix}` : ''}`;
+  const text = !link.offer && +value === +link.value ? `Link to ${link.from}` : `Use ${offer} from ${link.from}`;
+  return <button type="button" className="pull-btn" aria-label={`${label}: ${text}`} onClick={onRelink}>{text}</button>;
+}
+
+function NodeForm({ fields, data, onChange, links, own }: { fields: FieldDef[]; data: Record<string, any>; onChange: (key: string, value?: any) => void; links: Record<string, Link>; own: string[] }) {
   return <div className="form-grid">
     {fields.filter(f => !f.showIf || f.showIf(data)).map(f => {
       if (f.type === 'checkbox') {
@@ -584,7 +592,7 @@ function NodeForm({ fields, data, onChange, pullValue, onPull }: { fields: Field
       }
       return <div key={f.key}>
         <Input label={f.label} suffix={f.suffix} value={data[f.key] ?? ''} onChange={v => onChange(f.key, v)}/>
-        {f.pull === 'faultCurrent' && pullValue !== undefined && <button type="button" className="pull-btn" onClick={onPull}>Use {pullValue.toLocaleString()} A from upstream</button>}
+{links[f.key] && <LinkNote link={links[f.key]} own={own.includes(f.key)} value={data[f.key]} suffix={f.suffix} label={f.label} onRelink={() => onChange(f.key)}/>}
       </div>;
     })}
   </div>;

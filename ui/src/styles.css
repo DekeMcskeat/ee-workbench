@@ -117,7 +117,7 @@ main { max-width: 1320px; margin: 0 auto; padding: 22px 24px 32px; }
 .tool-tabs button.selected { border-bottom-color: var(--ink); color: var(--ink); font-weight: 600; }
 
 /* Forms */
-.form-grid { padding: 18px 24px 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; align-items: end; }
+.form-grid { padding: 18px 24px 24px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; align-items: start; }
 .field { display: grid; gap: 4px; font-size: 15px; }
 .input-shell, .select-shell { height: 38px; display: flex; align-items: center; background: var(--sheet); border: 1px solid var(--rule-dark); border-radius: 3px; }
 .input-shell:hover, .select-shell:hover { border-color: var(--ink); }
@@ -135,6 +135,7 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--ink); }
 .check-field b { font-weight: 500; }
 .check-field small { display: block; color: var(--ink-2); font-size: 14px; }
 .form-footer { padding: 0 24px 20px; color: var(--ink-2); font-size: 14px; }
+.link-note { display: block; padding-top: 4px; font-size: 14px; color: var(--ink-2); }
 .pull-btn { background: none; border: 0; padding: 4px 0 0; font-size: 14px; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 
 /* Results */

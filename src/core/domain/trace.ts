@@ -28,7 +28,7 @@ export interface Assumption {
   text: string;
 }
 
-export const ENGINE_VERSION = '0.5.0';
+export const ENGINE_VERSION = '0.6.0';
 
 export interface CalcResult<TResult> {
   engineVersion: string;

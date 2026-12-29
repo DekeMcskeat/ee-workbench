@@ -13,8 +13,9 @@ import { NODE_TYPE_LABEL, type OneLineNode } from '../../src/core/domain/node';
 import type { FieldCheck } from '../../src/core/domain/fieldCheck';
 import { listFieldChecksForNode, createFieldCheck, deleteFieldCheck } from '../../src/core/persistence/fieldCheckStore';
 import type { Project } from '../../src/core/persistence/projectStore';
-import { NODE_TOOLS, firstInvalidNumericField, subToolData, type SubTool } from './nodeTools';
-import { presentError, fmt, hasNonFiniteNumber, InputValidationError, type PresentedError } from './errorPresentation';
+import { linkedInputs } from './links';
+import { NODE_TOOLS, firstInvalidNumericField, runSubTool, type SubTool } from './nodeTools';
+import { presentError, fmt, InputValidationError, type PresentedError } from './errorPresentation';
 import { Input, ErrorState, WARNING_STYLE, AuditModal } from './uiKit';
 import { shortNodeRef, fieldViewLink } from './nodeRef';
 
@@ -64,10 +65,9 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
   const rows = useMemo(() => flattenFieldCheckable(nodes), [nodes]);
   const selectedNode = nodes.find(n => n.id === selectedNodeId) ?? null;
   const parentNode = selectedNode ? nodes.find(n => n.id === selectedNode.parentId) ?? null : null;
-  const childNodes = selectedNode ? nodes.filter(n => n.parentId === selectedNode.id) : [];
   const subTool = fieldCheckableSubTool(selectedNode);
 
-  const subData: Record<string, any> = selectedNode && subTool ? subToolData(selectedNode, subTool) : {};
+  const subData: Record<string, any> = selectedNode && subTool ? linkedInputs(selectedNode, subTool, nodes).data : {};
 
   useEffect(() => {
     setMeasuredDraft({});
@@ -91,15 +91,12 @@ export function FieldView({ projects, activeProjectId, onSelectProject, nodes, s
     try {
       const missing = firstInvalidNumericField(subTool.fields, subData);
       if (missing) throw new InputValidationError(`The design is missing "${missing}". Fill it in under One-line.`);
-      const out = subTool.run(subData, { node: selectedNode, parent: parentNode, children: childNodes });
-      if (hasNonFiniteNumber(out.result)) throw new InputValidationError('The design does not give a valid result. Fix it under One-line.');
-      return out;
-      // eslint-disable-next-line react-hooks/exhaustive-deps
+      return runSubTool(subTool, selectedNode, nodes);
     } catch (error) {
       return { error: presentError(error) };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNode?.id, subTool?.id, JSON.stringify(subData), JSON.stringify(childNodes.map(c => ({ id: c.id, data: c.data })))]);
+  }, [selectedNode, subTool, nodes]);
 
   const relevantChecks = subTool ? fieldChecks.filter(c => c.subToolId === subTool.id) : [];
   const latestCheck = relevantChecks[0] ?? null;
