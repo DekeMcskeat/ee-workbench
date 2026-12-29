@@ -1,5 +1,6 @@
 import { requireDefined, UnverifiedTableValueError } from '../domain/errors';
 import { CalcResult, CalcWarning, TraceStep, ENGINE_VERSION } from '../domain/trace';
+import { demandByGroup } from './feederLoad';
 import { lookupMotorFlc, MotorVoltage } from '../tables/table430';
 
 /**
@@ -26,6 +27,12 @@ export interface LoadCalcResult {
   miscVa: number;
   motorVa: number;
   connectedVa: number;
+  /** Receptacles at 180 VA per yoke, before the office minimum. */
+  yokeVa: number;
+  /** Offices only: 1 VA/ft². */
+  officeMinimumVa?: number;
+  /** Connected load after demand factors, before any 125% for continuous load or motors. */
+  demandVa: number;
 }
 
 export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
@@ -101,17 +108,27 @@ export function calcLoad(input: LoadCalcInput): CalcResult<LoadCalcResult> {
 
   const connectedVa = lightingVa + receptacleVa + miscVa + motorVa;
 
+  let demandVa = connectedVa;
+  for (const d of demandByGroup([
+    { kind: 'va', name: 'Receptacles', va: receptacleVa, tap: 'ABC', continuous: false, demand: 'receptacle', beforeMinimumVa: yokeVa, minimumVa: input.occupancy === 'office' ? officeMinimumVa : undefined },
+    { kind: 'va', name: 'Lighting', va: lightingVa, tap: 'ABC', continuous: true, demand: input.occupancy === 'warehouse_storage' ? 'warehouse_lighting' : undefined },
+  ]).values()) {
+    demandVa += d.demandVa - d.connectedVa;
+    trace.push(d.step);
+  }
+  trace.push({ step: 'Load after demand factors', resultValue: demandVa, resultUnit: 'VA', codeRefs: [{ standard: 'NEC', edition: '2026', section: '120.40' }] });
+
   return {
     engineVersion: ENGINE_VERSION,
     trace,
-    result: { lightingVa, receptacleVa, miscVa, motorVa, connectedVa },
+    result: { lightingVa, receptacleVa, miscVa, motorVa, connectedVa, demandVa, yokeVa, officeMinimumVa: input.occupancy === 'office' ? officeMinimumVa : undefined },
     warnings,
     assumptions: [{
       kind: 'other',
       text: 'General lighting uses the NEC 2026 Table 120.42(A) unit load, a minimum: use the actual connected lighting if it is higher. The 2026 unit loads do NOT include the 125% continuous-load factor. Enter lighting as a continuous load when sizing conductors and overcurrent devices (210.19(A)(1), 215.4(A)(1), 215.5). The 2023 table did include it.',
     }, {
       kind: 'other',
-      text: 'This is a connected load. It does not apply demand factors (120.45, 120.47) or add 25% of the largest motor (430.24), so it is not by itself a feeder or service calculation.',
+      text: 'The load after demand factors uses Table 120.47 for receptacles and Table 120.45 for warehouse lighting. It does not add 25% for continuous load or for the largest motor (430.24), so it is not by itself a feeder or service size.',
     }],
     codeRefs: [
       { standard: 'NEC', edition: '2026', table: '120.42(A)' },

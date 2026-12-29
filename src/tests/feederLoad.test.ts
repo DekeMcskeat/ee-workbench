@@ -4,7 +4,10 @@ import { sizeConductor } from '../core/calc/conductorSizing';
 
 const va = (v: number, tap: any, continuous = false): LoadItem => ({ kind: 'va', name: `${v} on ${tap}`, va: v, tap, continuous });
 const motor = (name: string, flc: number, voltage = 460): LoadItem => ({ kind: 'motor', name, flc, voltage });
-const load = (items: LoadItem[], voltage = 208, system: any = '3ph') => calcFeederLoad({ items, voltage, system }).result;
+const load = (items: LoadItem[], voltage = 208, system: any = '3ph', applyDemand = true) => {
+  const { demandApplied: _, ...r } = calcFeederLoad({ items, voltage, system, applyDemand }).result;
+  return r;
+};
 
 describe('feeder load, worked by hand', () => {
   it('uses the heaviest phase, not the average', () => {

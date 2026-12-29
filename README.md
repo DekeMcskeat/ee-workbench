@@ -6,7 +6,7 @@ Electrical calculations for building power systems, based on the 2026 NEC. It ru
 
 ## What it does
 
-- **One-line:** build a system from the utility down to the loads. Feeders pick up their load, voltage and fault current from the system, and you can type over any of them.
+- **One-line:** build a system from the utility down to the loads. Feeders pick up their load, voltage and fault current from the system, and you can type over any of them. NEC demand factors for receptacles, warehouse lighting and commercial kitchen equipment are included.
 - **Calculators:** voltage drop, conduit fill, conductor sizing, load, transformer, power factor and motor starting.
 - **Field:** record measurements and compare them with the design.
 - **Schedule:** list everything in a project.
@@ -42,7 +42,7 @@ Not included yet:
 - Lighting loads other than offices and warehouses
 - Single-phase and synchronous motors
 - Conduit fill for anything but EMT
-- Demand factors, so feeders are sized for the full connected load
+- Demand factors for homes, hotels, motors and welders
 - C values for fault current, which you enter from a Bussmann or similar table
 
 [VERIFICATION.md](VERIFICATION.md) lists which NEC tables were checked and what changed.

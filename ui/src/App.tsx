@@ -757,7 +757,7 @@ function WorkbenchResultPanel({ tool, result, targetPctVd, onAudit }: { tool: To
 
     {!isError && tool === 'conductor' && <><div className="main-metric"><strong>{r.chosenSize}</strong><span>{conductorSizeUnit(r.chosenSize)}</span></div><div className="result-rows"><div><span>Design current</span><b>{fmt(r.designCurrent, 1)} A</b></div><div><span>Ampacity (per set)</span><b>{fmt(r.finalAmpacity, 1)} A</b></div><div><span>Voltage drop</span><b>{fmt(r.pctVdExact)}%</b></div><div><span>Ground (EGC)</span><b>{conductorSizeLabel(r.egcSize)}</b></div><div><span>Breaker (OCPD)</span><b>{r.ocpdSize} A</b></div></div></>}
 
-    {!isError && tool === 'load' && <><div className="main-metric"><strong>{fmt(r.connectedVa / 1000)}<small>kVA</small></strong><span>connected load</span></div><div className="result-rows"><div><span>Lighting</span><b>{fmt(r.lightingVa, 0)} VA</b></div><div><span>Receptacles</span><b>{fmt(r.receptacleVa, 0)} VA</b></div><div><span>Misc.</span><b>{fmt(r.miscVa, 0)} VA</b></div><div><span>Motor</span><b>{fmt(r.motorVa, 0)} VA</b></div></div></>}
+    {!isError && tool === 'load' && <><div className="main-metric"><strong>{fmt(r.connectedVa / 1000)}<small>kVA</small></strong><span>connected load</span></div><div className="result-rows"><div><span>Lighting</span><b>{fmt(r.lightingVa, 0)} VA</b></div><div><span>Receptacles</span><b>{fmt(r.receptacleVa, 0)} VA</b></div><div><span>Misc.</span><b>{fmt(r.miscVa, 0)} VA</b></div><div><span>Motor</span><b>{fmt(r.motorVa, 0)} VA</b></div><div><span>After demand factors</span><b>{fmt(r.demandVa / 1000)} kVA</b></div></div></>}
 
     {!isError && tool === 'transformer' && <><div className="main-metric"><strong>{fmt(r.secondaryFla, 1)}<small>A</small></strong><span>secondary FLA</span></div><div className="result-rows"><div><span>Primary FLA</span><b>{fmt(r.primaryFla)} A</b></div><div><span>Available fault current</span><b>{fmt(r.secondaryAvailableFaultCurrent, 0)} A</b></div></div></>}
 
@@ -846,7 +846,7 @@ function InfoModal({ type, onClose }: { type: 'standards' | 'help'; onClose: () 
         <li>Lighting loads other than offices and warehouses</li>
         <li>Single-phase and synchronous motors</li>
         <li>Conduit other than EMT, for conduit fill</li>
-        <li>Demand factors</li>
+        <li>Demand factors for homes, hotels, motors and welders</li>
       </ul>
     </> : <>
       <p><b>One-line.</b> Add a utility source, then use Add below to build out the system. Pick any item to edit it. Results update as you type.</p>

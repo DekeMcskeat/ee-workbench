@@ -1,6 +1,6 @@
 # NEC table checks
 
-All tables were compared with the 2026 NEC on December 28, 2026. The comparison was done by AI from images of the pages. Have a qualified person check the values before you rely on them.
+All tables were compared with the 2026 NEC on December 28 and 29, 2026. The comparison was done by AI from images of the pages. Have a qualified person check the values before you rely on them.
 
 ## Results
 
@@ -15,6 +15,9 @@ All tables were compared with the 2026 NEC on December 28, 2026. The comparison 
 | 430.250, three-phase motors | Added 125, 150 and 200 HP at 200, 208 and 230 V |
 | 430.7(B), motor code letters | Matches |
 | 120.42(A), office and warehouse lighting | Values match. Fixed the note about continuous load |
+| 120.45, lighting demand | Added, warehouses only |
+| 120.47, receptacle demand | Added |
+| 120.56, kitchen equipment demand | Added |
 | Chapter 9 Table 1, conduit fill | Matches |
 | Chapter 9 Table 4, EMT | Matches |
 | Chapter 9 Table 5, THHN | Matches |
@@ -24,7 +27,9 @@ All tables were compared with the 2026 NEC on December 28, 2026. The comparison 
 ## Rules to know about
 
 - **Lighting:** the 2026 values don't include the extra 25% for continuous load. Add it when you size wire and breakers.
-- **Office receptacles:** the load is at least 1 VA per square foot (120.14(J), 120.43).
+- **Office receptacles:** the load is at least 1 VA per square foot, even after demand factors (120.14(J), 120.43). The app only knows the floor area if you fill in a panel's Load tab.
+- **Demand factors:** worked out on each feeder's total, then applied evenly to each phase. For kitchen equipment, each phase also carries at least its two largest units. The NEC sets that minimum for the whole feeder; the app is stricter.
+- **Annex D:** examples D3 and D3(a) are in the tests, and the app gets the same feeder amps.
 - **10 A breakers:** the app picks 15 A or larger because 10 A circuits can't feed receptacles (210.18, 210.23(A)).
 - **Large wire:** Chapter 9 Table 9 skips 700, 800 and 900 kcmil and stops at 1000. The app can't work out voltage drop for sizes that aren't in it.
 

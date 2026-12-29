@@ -91,6 +91,27 @@ describe('nothing is made up', () => {
   });
 });
 
+describe('demand factors', () => {
+  const plugs = (own: Record<string, any> = {}): OneLineNode[] => [
+    ...system().filter(x => x.type !== 'load').map(x => x.id === 'F1' ? { ...x, data: { conductor: { lengthFt: '80', own: [], ...own } } } : x),
+    ...['P1', 'P2', 'P3'].map(id => n(id, 'LP', 'load', { va: '10000', tap: 'ABC', demand: 'receptacle' })),
+  ];
+  it('lower the feeder load by default, and say so', () => {
+    expect(inputs(plugs(), 'F1').data.noncontinuousAmps).toBe('55.6');
+    expect(inputs(plugs(), 'F1').links.continuousAmps.from).toContain('after demand factors');
+    expect(run(plugs(), 'F1').trace.some(t => t.step === 'Receptacles after demand factors' && t.resultValue === 20_000)).toBe(true);
+  });
+  it('can be turned off for one feeder', () => {
+    expect(inputs(plugs({ applyDemand: false }), 'F1').data.noncontinuousAmps).toBe('83.3');
+  });
+  it('do not touch a load the user typed in', () => {
+    expect(inputs(edit(plugs(), 'F1', sizing, 'noncontinuousAmps', '83'), 'F1').data.noncontinuousAmps).toBe('83');
+  });
+  it('do nothing to loads saved without a kind', () => {
+    expect(inputs(system(), 'F1').data.continuousAmps).toBe('50');
+  });
+});
+
 describe('typing over a linked value', () => {
   it('keeps the typed value, still offers the linked one, and goes back to it', () => {
     let s = edit(system(), 'F1', sizing, 'continuousAmps', '75');
