@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NODE_TOOLS, motorChildVa, bomRowsForNode, bomRowFromTools, liveBomRows, panelCircuits, resolveParentFaultCurrent, type RunContext, type SubTool } from './nodeTools';
+import { NODE_TOOLS, motorChildVa, bomRowsForNode, bomRowFromTools, liveBomRows, panelCircuits, resolveFaultCurrent, type RunContext, type SubTool } from './nodeTools';
 import type { OneLineNode } from '../../src/core/domain/node';
 import { OutOfTableRangeError } from '../../src/core/domain/errors';
 
@@ -175,17 +175,17 @@ describe('values read from other nodes are calculated, never taken from a saved 
 
   it('ignores a wrong fault current cached by an older engine', () => {
     const feeder = fakeNode({ type: 'feeder', data, result: { downstreamIsc: 115 } });
-    expect(resolveParentFaultCurrent(feeder, [feeder])).toBeGreaterThan(14600);
+    expect(resolveFaultCurrent(feeder, [feeder])?.amps).toBeGreaterThan(14600);
   });
 
   it('offers nothing when the parent is missing an input, such as the voltage on an older saved feeder', () => {
     const { lineToLineVoltage: _dropped, ...old } = data.scc;
     const feeder = fakeNode({ type: 'feeder', data: { scc: old }, result: { downstreamIsc: 115 } });
-    expect(resolveParentFaultCurrent(feeder, [feeder])).toBeUndefined();
+    expect(resolveFaultCurrent(feeder, [feeder])).toBeUndefined();
   });
 
   it('the Schedule shows a feeder size from current inputs, labelled AWG', () => {
-    const feeder = fakeNode({ type: 'feeder', data: { conductor: { continuousAmps: '0', noncontinuousAmps: '18', lengthFt: '10' } } });
+    const feeder = fakeNode({ type: 'feeder', data: { conductor: { continuousAmps: '0', noncontinuousAmps: '18', lengthFt: '10', nominalVoltage: '480' } } });
     expect(liveBomRows(feeder, [feeder])).toEqual([{ label: 'Conductor size', value: '12 AWG' }, { label: 'OCPD', value: '20 A' }]);
   });
 });

@@ -19,6 +19,7 @@ import type { FieldCheck } from '../../src/core/domain/fieldCheck';
 import { conductorSizeLabel, conductorSizeUnit, type TempRating } from '../../src/core/tables/table310_16';
 import { motorVoltages, tempRatings, materials, occupancies, raceways, parseRaceway } from './constants';
 import { InputValidationError, hasNonFiniteNumber } from './errorPresentation';
+import { linkedInputs } from './links';
 
 export type FieldType = 'number' | 'text' | 'select' | 'checkbox';
 export interface FieldDef {
@@ -29,8 +30,6 @@ export interface FieldDef {
   options?: { value: string; label: string }[];
   showIf?: (data: Record<string, any>) => boolean;
   span2?: boolean;
-  /** Marks this field eligible for a "use parent's fault current" pull button. */
-  pull?: 'faultCurrent';
   /** A blank value is fine (not required before the calc runs) — for genuinely optional nameplate/as-built data this app doesn't otherwise fabricate, e.g. an as-installed breaker rating. */
   optional?: boolean;
 }
@@ -96,7 +95,8 @@ export interface SubTool {
  * A sub-tool's inputs for a node: its defaults overlaid with whatever the user
  * saved. A node the user never edited has empty `data` but its form SHOWS the
  * defaults, so anything reading a node (its parent panel included) must go
- * through this, or it will disagree with what is on screen.
+ * through this, or it will disagree with what is on screen. Feeders and motors
+ * also have inputs linked to the system: read those through `linkedInputs`.
  */
 export function subToolData(node: OneLineNode, tool: SubTool): Record<string, any> {
   const raw = node.data as Record<string, any> | undefined;
@@ -106,7 +106,7 @@ export function subToolData(node: OneLineNode, tool: SubTool): Record<string, an
 
 /** Runs a sub-tool on a node's current inputs. Throws a user-presentable error if it can't calculate. */
 export function runSubTool(tool: SubTool, node: OneLineNode, nodes: OneLineNode[]): CalcResult<any> {
-  const data = subToolData(node, tool);
+  const { data, load } = linkedInputs(node, tool, nodes);
   if (!tool.custom) {
     const missing = firstInvalidNumericField(tool.fields, data);
     if (missing) throw new InputValidationError(`Enter a value for "${missing}" to calculate.`);
@@ -117,7 +117,7 @@ export function runSubTool(tool: SubTool, node: OneLineNode, nodes: OneLineNode[
   if (hasNonFiniteNumber(out.result)) {
     throw new InputValidationError('One of the values above cannot be zero. Check the voltage and length.');
   }
-  return out;
+  return load ? { ...out, trace: [...load.trace, ...out.trace], assumptions: [...load.assumptions, ...out.assumptions], warnings: [...out.warnings, ...load.warnings] } : out;
 }
 
 /** The circuits on a panel: linked Load and Motor children, then manual rows. Used by the calc, the on-screen table and every export, so they can't drift apart. */
@@ -182,18 +182,22 @@ export function motorChildVa(node: OneLineNode): number {
 }
 
 /**
- * Fault current available from a node, for its children to pull. Calculated
- * from the parent's current inputs, never read from its saved `.result`: that
- * may be out of date, come from an older engine with a formula bug, or belong
- * to the feeder's other tab. Undefined if the parent can't calculate it yet.
+ * Fault current available from a node to whatever it feeds, and which node it
+ * comes from. Panels pass on what reaches them. Calculated from current
+ * inputs, never read from a saved `.result`: that may be out of date, come
+ * from an older engine with a formula bug, or belong to the feeder's other
+ * tab. Undefined if it can't be calculated yet.
  */
-export function resolveParentFaultCurrent(parent: OneLineNode | null, nodes: OneLineNode[]): number | undefined {
-  if (!parent) return undefined;
-  const tool = parent.type === 'utility' ? utilityTool : parent.type === 'transformer' ? transformerTool : parent.type === 'feeder' ? feederSccTool : null;
+export function resolveFaultCurrent(node: OneLineNode, nodes: OneLineNode[]): { amps: number; from: string } | undefined {
+  if (node.type === 'panel') {
+    const parent = nodes.find(n => n.id === node.parentId);
+    return parent && resolveFaultCurrent(parent, nodes);
+  }
+  const tool = node.type === 'utility' ? utilityTool : node.type === 'transformer' ? transformerTool : node.type === 'feeder' ? feederSccTool : null;
   if (!tool) return undefined;
   try {
-    const r = runSubTool(tool, parent, nodes).result;
-    return r.availableFaultCurrentA ?? r.secondaryAvailableFaultCurrent ?? r.downstreamIscWithMotorContribution ?? r.downstreamIsc;
+    const r = runSubTool(tool, node, nodes).result;
+    return { amps: r.availableFaultCurrentA ?? r.secondaryAvailableFaultCurrent ?? r.downstreamIscWithMotorContribution ?? r.downstreamIsc, from: node.name };
   } catch {
     return undefined;
   }
@@ -211,7 +215,7 @@ const utilityTool: SubTool = {
   run: (data) => wrapAsResult(
     [{ label: 'Source voltage', value: +data.sourceVoltage, unit: 'V' }, { label: 'Available fault current', value: +data.availableFaultCurrentA, unit: 'A' }],
     { sourceVoltage: +data.sourceVoltage, availableFaultCurrentA: +data.availableFaultCurrentA },
-    'Utility source parameters as entered, not derived from a utility fault-duty study. Confirm with the serving utility before final design; downstream nodes can pull this value.',
+    'Utility source parameters as entered, not derived from a utility fault-duty study. Confirm with the serving utility before final design; everything downstream uses this value.',
   ),
   metric: (r) => ({ value: r.availableFaultCurrentA.toLocaleString(), unit: 'A', label: 'available fault current' }),
   rows: (r) => [{ label: 'Source voltage', value: `${r.sourceVoltage} V` }],
@@ -289,7 +293,7 @@ const panelBalanceTool: SubTool = {
 
 const feederConductorTool: SubTool = {
   id: 'conductor', label: 'Conductor sizing', reference: 'NEC 310.15, 310.16, 250.122', blurb: 'Wire, breaker and ground size for this feeder.',
-  defaultData: { continuousAmps: '80', noncontinuousAmps: '0', material: 'Cu', insulationRatedTemp: '90', terminationTempRating: '75', ambientTempC: '30', cccCount: '3', targetPctVd: '3', phase: '3ph', lengthFt: '150', conduitMagnetic: 'false', powerFactor: '0.9', nominalVoltage: '480', conductorOperatingTempC: '75', parallelSets: '1' },
+  defaultData: { material: 'Cu', insulationRatedTemp: '90', terminationTempRating: '75', ambientTempC: '30', cccCount: '3', targetPctVd: '3', phase: '3ph', lengthFt: '', conduitMagnetic: 'false', powerFactor: '0.9', conductorOperatingTempC: '75', parallelSets: '1' },
   fields: [
     { key: 'continuousAmps', label: 'Continuous load', type: 'number', suffix: 'A' },
     { key: 'noncontinuousAmps', label: 'Noncontinuous load', type: 'number', suffix: 'A' },
@@ -328,9 +332,9 @@ const feederConductorTool: SubTool = {
 
 const feederSccTool: SubTool = {
   id: 'scc', label: 'Fault current', reference: 'Point-to-point method (Eaton/Bussmann)', blurb: 'Fault current at the far end of this feeder.',
-  defaultData: { upstreamIsc: '20000', lineToLineVoltage: '', conductorConstantC: '', lengthFt: '100', parallelSets: '1', includeMotorContribution: false, totalMotorFla: '0', deviceInterruptingRating: '' },
+  defaultData: { conductorConstantC: '', includeMotorContribution: false, totalMotorFla: '0', deviceInterruptingRating: '' },
   fields: [
-    { key: 'upstreamIsc', label: 'Upstream available fault current', type: 'number', suffix: 'A', pull: 'faultCurrent' },
+    { key: 'upstreamIsc', label: 'Upstream available fault current', type: 'number', suffix: 'A' },
     { key: 'lineToLineVoltage', label: 'System voltage (line-to-line)', type: 'number', suffix: 'V' },
     { key: 'conductorConstantC', label: 'C value (from Bussmann or similar tables)', type: 'number' },
     { key: 'lengthFt', label: 'One-way length', type: 'number', suffix: 'ft' },
@@ -362,7 +366,7 @@ const feederSccTool: SubTool = {
 
 const motorTool: SubTool = {
   id: 'motor', label: 'Motor starting', reference: 'NEC Table 430.250, NEMA MG 1', blurb: 'Starting current, and voltage dip at the motor and upstream.',
-  defaultData: { hp: '50', voltage: '460', lraSource: 'design_letter', nameplateLra: '', nemaDesignLetter: 'B', startingMethod: 'DOL', currentLimitMultipleOfFlc: '4', sourceAvailableFaultCurrentA: '25000', feederMaterial: 'Cu', feederSize: '1/0', lengthFt: '100', conduitMagnetic: 'true', conductorOperatingTempC: '75', parallelSets: '1' },
+  defaultData: { hp: '50', voltage: '460', lraSource: 'design_letter', nameplateLra: '', nemaDesignLetter: 'B', startingMethod: 'DOL', currentLimitMultipleOfFlc: '4', feederMaterial: 'Cu', feederSize: '1/0', lengthFt: '100', conduitMagnetic: 'true', conductorOperatingTempC: '75', parallelSets: '1' },
   fields: [
     { key: 'hp', label: 'Motor HP', type: 'number' },
     { key: 'voltage', label: 'System voltage', type: 'select', options: motorVoltages.map(v => ({ value: v, label: `${v}V, 3-phase` })) },
@@ -371,7 +375,7 @@ const motorTool: SubTool = {
     { key: 'nemaDesignLetter', label: 'NEMA design letter', type: 'select', options: [{ value: 'B', label: 'B (~6-7x FLC)' }, { value: 'C', label: 'C (~4.5-5x FLC)' }, { value: 'D', label: 'D (~6-8x FLC)' }], showIf: (d) => d.lraSource !== 'nameplate' },
     { key: 'startingMethod', label: 'Starting method', type: 'select', options: [{ value: 'DOL', label: 'Across-the-line (DOL)' }, { value: 'star_delta', label: 'Star-delta' }, { value: 'soft_start', label: 'Soft starter' }, { value: 'VFD', label: 'VFD' }] },
     { key: 'currentLimitMultipleOfFlc', label: 'Current limit setpoint', type: 'number', suffix: '× FLC', showIf: (d) => d.startingMethod === 'soft_start' || d.startingMethod === 'VFD' },
-    { key: 'sourceAvailableFaultCurrentA', label: 'Source available fault current', type: 'number', suffix: 'A', pull: 'faultCurrent' },
+    { key: 'sourceAvailableFaultCurrentA', label: 'Source available fault current', type: 'number', suffix: 'A' },
     { key: 'feederMaterial', label: 'Feeder material', type: 'select', options: materials },
     { key: 'feederSize', label: 'Feeder size', type: 'select', options: ['12', '10', '8', '6', '4', '2', '1/0', '4/0', '250', '500'].map(s => ({ value: s, label: s })) },
     { key: 'lengthFt', label: 'Feeder length', type: 'number', suffix: 'ft' },
