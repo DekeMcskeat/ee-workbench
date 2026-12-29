@@ -1,6 +1,6 @@
 import { requireDefined } from '../domain/errors';
 import { CalcResult, CalcWarning, TraceStep, ENGINE_VERSION } from '../domain/trace';
-import { lookupTable9 } from '../tables/chapter9';
+import { lookupTable9, RESISTANCE_TEMP_COEFFICIENT, type Raceway } from '../tables/chapter9';
 import type { ConductorMaterial } from '../tables/table310_16';
 
 export interface VoltageDropInput {
@@ -9,7 +9,7 @@ export interface VoltageDropInput {
   ampacityDesignCurrent: number; // A — the design current, not ampacity
   lengthFt: number; // one-way
   phase: '1ph' | '3ph';
-  conduitMagnetic: boolean;
+  conduitMagnetic: Raceway;
   powerFactor: number; // 0-1
   nominalVoltage: number; // V, line-to-line for 3ph
   conductorOperatingTempC: number; // for R temp adjustment
@@ -28,7 +28,6 @@ export interface VoltageDropResult {
   divergencePct: number;
 }
 
-const ALPHA: Record<ConductorMaterial, number> = { Cu: 0.00323, Al: 0.00403 };
 const K_FACTOR: Record<ConductorMaterial, number> = { Cu: 12.9, Al: 21.2 };
 
 // Circular mil reference duplicated here intentionally minimal; full table lives in table250_122.ts
@@ -45,7 +44,7 @@ export function calcVoltageDrop(input: VoltageDropInput): CalcResult<VoltageDrop
   const sets = requireDefined(input.parallelSets, 'parallelSets');
 
   const { r: rBase, x: xBase } = lookupTable9(input.size, input.material, input.conduitMagnetic);
-  const alpha = ALPHA[input.material];
+  const alpha = RESISTANCE_TEMP_COEFFICIENT[input.material];
   const rAdj = rBase * (1 + alpha * (input.conductorOperatingTempC - 75));
 
   trace.push({
@@ -54,7 +53,7 @@ export function calcVoltageDrop(input: VoltageDropInput): CalcResult<VoltageDrop
     substitution: `R_2 = ${rBase} × [1 + ${alpha} × (${input.conductorOperatingTempC} - 75)]`,
     resultValue: rAdj,
     resultUnit: 'ohm/kft',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 9' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 9 / Table 8 Note 2' }],
   });
 
   const rEff = rAdj / sets;
@@ -71,7 +70,7 @@ export function calcVoltageDrop(input: VoltageDropInput): CalcResult<VoltageDrop
     substitution: `VD = ${multiplier.toFixed(3)} × ${I} × ${L} × (${rEff.toFixed(4)}×${PF} + ${xEff.toFixed(4)}×${Math.sin(theta).toFixed(4)}) / 1000`,
     resultValue: vdExact,
     resultUnit: 'V',
-    codeRefs: [{ standard: 'NEC', edition: '2023', section: '210.19(A) Informational Note 4 / 215.2(A) Informational Note 2' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', section: '210.19 Informational Note / 215.4(A)(2) Informational Note 2' }],
   });
 
   const cmil = AWG_CMIL[input.size];
@@ -111,7 +110,7 @@ export function calcVoltageDrop(input: VoltageDropInput): CalcResult<VoltageDrop
     warnings.push({
       level: 'warning',
       message: `%VD (exact, ${pctVdExact.toFixed(2)}%) exceeds target of ${input.targetPctVd}%. This is a recommendation (NEC Informational Note), not a code violation — verify against project-specific requirements.`,
-      codeRef: { standard: 'NEC', edition: '2023', section: '210.19(A) IN 4 / 215.2(A) IN 2' },
+      codeRef: { standard: 'NEC', edition: '2026', section: '210.19 IN / 215.4(A)(2) IN 2' },
     });
   }
 
@@ -121,6 +120,6 @@ export function calcVoltageDrop(input: VoltageDropInput): CalcResult<VoltageDrop
     result: { rBaseOhmPerKft: rBase, rAdjustedOhmPerKft: rAdj, xOhmPerKft: xBase, vdExact, pctVdExact, vdApprox, pctVdApprox, divergencePct },
     warnings,
     assumptions: [],
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 9' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 9' }],
   };
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle, ArrowUpRight, BookOpen, Cable, ChevronDown, ChevronRight, CircleHelp, ClipboardCheck, FileDown, FileText,
   Gauge, Layers3, Lightbulb, Menu, Moon, Network, PanelLeftClose, Pencil, Plug, Plus, RotateCw,
-  Settings2, Sparkles, Activity, Sun, Table2, Trash2, Zap, Building2, X,
+  Settings2, Sparkles, Activity, Sun, Table2, Trash2, Upload, Zap, Building2, X,
 } from 'lucide-react';
 import { calcVoltageDrop } from '../../src/core/calc/voltageDrop';
 import { calcConduitFill } from '../../src/core/calc/conduitFill';
@@ -11,18 +11,20 @@ import { calcLoad } from '../../src/core/calc/loadCalc';
 import { sizeTransformer } from '../../src/core/calc/transformer';
 import { calcPfCorrection } from '../../src/core/calc/pfCorrection';
 import { calcMotorStarting } from '../../src/core/calc/motorStarting';
-import type { CalcResult } from '../../src/core/domain/trace';
+import type { CalcResult, CalcWarning } from '../../src/core/domain/trace';
 import { listProjects, createProject, renameProject, deleteProject, getActiveProjectId, setActiveProjectId, updateProjectBranding, type Project, type ProjectBranding } from '../../src/core/persistence/projectStore';
 import { ALLOWED_CHILDREN, NODE_TYPE_LABEL, type NodeType, type OneLineNode } from '../../src/core/domain/node';
 import { listNodesForProject, createNode, updateNodeData, updateNodeResult, renameNode as renameNodeStore, deleteNode as deleteNodeStore } from '../../src/core/persistence/nodeStore';
-import { NODE_TOOLS, resolveParentFaultCurrent, motorChildVa, bomRowsForNode, type FieldDef, type SubTool } from './nodeTools';
+import { exportProjectBackup, importProjectBackup } from '../../src/core/persistence/projectBackup';
+import { conductorSizeLabel, conductorSizeUnit } from '../../src/core/tables/table310_16';
+import { NODE_TOOLS, resolveParentFaultCurrent, motorChildVa, liveBomRows, panelCircuits, runSubTool, subToolData, type FieldDef, type SubTool } from './nodeTools';
+import { resultStatus } from './resultStatus';
 import type { PanelCircuit } from '../../src/core/calc/panelBalance';
 import { panelScheduleCsv, calcTraceCsv, fieldCheckHistoryCsv, bomCsv, type BomEntry } from '../../src/core/report/csv';
 import type { FieldCheckHistoryRow } from '../../src/core/calc/fieldVariance';
 import { listFieldChecksForNode } from '../../src/core/persistence/fieldCheckStore';
-import { sizes, allSizes, motorVoltages, tempRatings, materials } from './constants';
+import { sizes, allSizes, motorVoltages, tempRatings, materials, occupancies, raceways, parseRaceway } from './constants';
 import { presentError, fmt, hasNonFiniteNumber, InputValidationError, type PresentedError } from './errorPresentation';
-import { firstInvalidNumericField } from './nodeTools';
 import { Input, Select, downloadBlob, ErrorState, WARNING_STYLE, AuditModal } from './uiKit';
 import { FieldView } from './FieldView';
 import { fieldViewHash, shortNodeRef, parseFieldViewHash, findNodeByShortRef } from './nodeRef';
@@ -34,8 +36,8 @@ const TOOLS: { id: Tool; label: string; icon: typeof Gauge; eyebrow: string; blu
   { id: 'voltage', label: 'Voltage drop', icon: Gauge, eyebrow: 'CHAPTER 9 · TABLE 9', blurb: 'Two-method %VD check against a project target.' },
   { id: 'conduit', label: 'Conduit fill', icon: Layers3, eyebrow: 'CHAPTER 9 · TABLES 1, 4 & 5', blurb: 'Check conductor area against raceway fill limits.' },
   { id: 'conductor', label: 'Conductor sizing', icon: Cable, eyebrow: 'TABLE 310.16 · 310.15 · 250.122', blurb: 'Iterative ampacity + VD sizing, EGC and OCPD.' },
-  { id: 'load', label: 'Load calc', icon: Building2, eyebrow: 'TABLE 220.12 · 220.14(I) · 430.250', blurb: 'Branch and feeder connected load.' },
-  { id: 'transformer', label: 'Transformer', icon: Zap, eyebrow: 'TABLE 450.3(B)', blurb: 'FLA and point-to-point available fault current.' },
+  { id: 'load', label: 'Load calc', icon: Building2, eyebrow: 'TABLE 120.42(A) · 120.14(I) · 430.250', blurb: 'Branch and feeder connected load.' },
+  { id: 'transformer', label: 'Transformer', icon: Zap, eyebrow: 'TABLE 450.5(B)', blurb: 'FLA and point-to-point available fault current.' },
   { id: 'pf', label: 'Power factor', icon: Activity, eyebrow: 'ARTICLE 460', blurb: 'Capacitor kVAR sizing and harmonic resonance check.' },
   { id: 'motor', label: 'Motor starting', icon: RotateCw, eyebrow: 'TABLE 430.250 · NEMA MG 1', blurb: 'Starting current and voltage dip, source + feeder.' },
 ];
@@ -130,18 +132,34 @@ export function App() {
   // e.g. from a QR code or a link shared with a field engineer — jumps
   // straight to that node's Field view once it's loaded. Re-runs on `nodes`
   // changes so a hash present before the project finishes loading still
-  // resolves once it does.
+  // resolves once it does. It is followed once, then dropped — otherwise
+  // every later edit (which also changes `nodes`) would jump back here.
+  const [pendingFieldRef, setPendingFieldRef] = useState(() => parseFieldViewHash(window.location.hash));
   useEffect(() => {
-    function applyHash() {
-      const ref = parseFieldViewHash(window.location.hash);
-      if (!ref) return;
-      const node = findNodeByShortRef(nodes, ref);
-      if (node) { setView('field'); setFieldSelectedNodeId(node.id); }
-    }
-    applyHash();
-    window.addEventListener('hashchange', applyHash);
-    return () => window.removeEventListener('hashchange', applyHash);
-  }, [nodes]);
+    const onHashChange = () => setPendingFieldRef(parseFieldViewHash(window.location.hash));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  useEffect(() => {
+    const node = pendingFieldRef ? findNodeByShortRef(nodes, pendingFieldRef) : undefined;
+    if (!node) return;
+    setView('field');
+    setFieldSelectedNodeId(node.id);
+    setPendingFieldRef(null);
+  }, [pendingFieldRef, nodes]);
+
+  // replaceState keeps the address bar matching the screen without firing hashchange.
+  const openFieldNode = (id: string) => {
+    setFieldSelectedNodeId(id);
+    setView('field');
+    setPendingFieldRef(null);
+    window.history.replaceState(null, '', fieldViewHash(id));
+  };
+  const goToView = (next: View) => {
+    setView(next);
+    setPendingFieldRef(null);
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  };
 
   useEffect(() => {
     if (!activeProjectId) return;
@@ -164,9 +182,7 @@ export function App() {
   const availableTools: SubTool[] = selectedNode ? NODE_TOOLS[selectedNode.type] : [];
   const activeSubTool: SubTool | null = availableTools.find(t => t.id === subToolId) ?? availableTools[0] ?? null;
   const isNamespaced = availableTools.length > 1;
-  const subData: Record<string, any> = !selectedNode || !activeSubTool ? {}
-    : isNamespaced ? { ...activeSubTool.defaultData, ...((selectedNode.data as any)?.[activeSubTool.id] ?? {}) }
-    : { ...activeSubTool.defaultData, ...(selectedNode.data as any) };
+  const subData: Record<string, any> = selectedNode && activeSubTool ? subToolData(selectedNode, activeSubTool) : {};
 
   const updateSubField = (key: string, value: any) => {
     if (!selectedNode || !activeSubTool) return;
@@ -187,15 +203,7 @@ export function App() {
   const onelineResult: CalcResult<any> | { error: PresentedError } | null = useMemo(() => {
     if (!selectedNode || !activeSubTool) return null;
     try {
-      if (!activeSubTool.custom) {
-        const missing = firstInvalidNumericField(activeSubTool.fields, subData);
-        if (missing) throw new InputValidationError(`Enter a value for "${missing}" to calculate.`);
-      }
-      const out = activeSubTool.run(subData, { node: selectedNode, parent: parentNode, children: childNodes });
-      if (hasNonFiniteNumber(out.result)) {
-        throw new InputValidationError('One of the fields above (often a value left at zero) makes this calculation undefined — check for a 0 that should be a real value, such as a voltage or length.');
-      }
-      return out;
+      return runSubTool(activeSubTool, selectedNode, nodes);
     } catch (error) {
       return { error: presentError(error) };
     }
@@ -209,7 +217,7 @@ export function App() {
     void updateNodeResult(selectedNode.id, nextResult);
     setNodes(prev => prev.map(n => n.id === selectedNode.id ? { ...n, result: nextResult } : n));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedNode?.id, activeSubTool?.id, JSON.stringify(subData)]);
+  }, [selectedNode?.id, activeSubTool?.id, onelineResult]);
 
   const addNode = async (parentId: string | null, type: NodeType) => {
     if (!activeProjectId) return;
@@ -227,6 +235,9 @@ export function App() {
     setEditingNodeId(null);
   };
   const deleteNodeHandler = async (id: string) => {
+    const name = nodes.find(n => n.id === id)?.name ?? 'this node';
+    const hasChildren = nodes.some(n => n.parentId === id);
+    if (!window.confirm(`Delete "${name}"${hasChildren ? ' and everything under it' : ''}? Its inputs and field measurements will be permanently removed.`)) return;
     await deleteNodeStore(id);
     const refreshed = activeProjectId ? await listNodesForProject(activeProjectId) : [];
     setNodes(refreshed);
@@ -238,7 +249,7 @@ export function App() {
   };
   const toggleExpand = (id: string) => setExpanded(prev => { const s = new Set(prev); if (s.has(id)) s.delete(id); else s.add(id); return s; });
 
-  const pullValue = activeSubTool?.fields.some(f => f.pull === 'faultCurrent') ? resolveParentFaultCurrent(parentNode) : undefined;
+  const pullValue = activeSubTool?.fields.some(f => f.pull === 'faultCurrent') ? resolveParentFaultCurrent(parentNode, nodes) : undefined;
   const pullFieldKey = activeSubTool?.fields.find(f => f.pull === 'faultCurrent')?.key;
   const handlePull = () => { if (pullFieldKey !== undefined && pullValue !== undefined) updateSubField(pullFieldKey, String(pullValue)); };
 
@@ -260,7 +271,7 @@ export function App() {
     return rows;
   };
 
-  const exportPdf = async () => {
+  const exportPdf = () => reportFailure('export this PDF', async () => {
     if (!selectedNode || !activeSubTool || !onelineResult || 'error' in onelineResult) return;
     const { generateCalcPackagePdf } = await import('../../src/core/report/pdf');
     const fieldCheckHistory = await fieldCheckHistoryForExport();
@@ -270,41 +281,31 @@ export function App() {
       fieldCheckHistory, branding: activeProject?.branding,
     });
     downloadBlob(`${selectedNode.name.replace(/\s+/g, '_')}_${activeSubTool.id}.pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  };
-  /** Same child-Load + manual-circuit assembly the Phase-balance sub-tool's own `run()` uses, for the CSV/PDF exports that need the raw circuit list rather than just the computed PanelBalanceResult. */
-  const panelCircuitsForExport = (): PanelCircuit[] => {
-    const childRows: PanelCircuit[] = childNodes.filter(c => c.type === 'load').map(c => ({
-      name: c.name, va: Number((c.data as any).va) || 0, tap: (c.data as any).tap || 'A',
-      breakerA: (c.data as any).breakerA ? Number((c.data as any).breakerA) : undefined,
-    }));
-    const manual: PanelCircuit[] = (subData.manualCircuits ?? []) as PanelCircuit[];
-    return [...childRows, ...manual];
-  };
-
-  const exportCsv = async () => {
+  });
+  const exportCsv = () => reportFailure('export this CSV', async () => {
     if (!selectedNode || !activeSubTool || !onelineResult || 'error' in onelineResult) return;
     let csv: string;
     if (activeSubTool.id === 'balance') {
-      csv = panelScheduleCsv(panelCircuitsForExport(), onelineResult.result, activeProject?.branding);
+      csv = panelScheduleCsv(panelCircuits(childNodes, subData.manualCircuits), onelineResult.result, activeProject?.branding);
     } else {
       csv = calcTraceCsv(onelineResult, activeProject?.branding);
     }
     const fieldCheckHistory = await fieldCheckHistoryForExport();
     if (fieldCheckHistory.length > 0) csv = `${csv}\n\n${fieldCheckHistoryCsv(fieldCheckHistory)}`;
     downloadBlob(`${selectedNode.name.replace(/\s+/g, '_')}_${activeSubTool.id}.csv`, new Blob([csv], { type: 'text/csv' }));
-  };
+  });
 
-  const exportPanelDirectory = async () => {
+  const exportPanelDirectory = () => reportFailure('export the panel directory', async () => {
     if (!selectedNode || !activeSubTool || activeSubTool.id !== 'balance' || !onelineResult || 'error' in onelineResult) return;
     const { generatePanelDirectoryPdf } = await import('../../src/core/report/pdf');
     const bytes = await generatePanelDirectoryPdf({
       projectName: activeProject?.name ?? 'Untitled project', panelName: selectedNode.name,
       voltage: subData.voltage ? +subData.voltage : undefined, phaseConfig: subData.phaseConfig,
       mainRatingA: subData.mainRatingA ? +subData.mainRatingA : undefined, generatedAt: new Date(),
-      circuits: panelCircuitsForExport(), balance: onelineResult.result, branding: activeProject?.branding,
+      circuits: panelCircuits(childNodes, subData.manualCircuits), balance: onelineResult.result, branding: activeProject?.branding,
     });
     downloadBlob(`${selectedNode.name.replace(/\s+/g, '_')}_panel_directory.pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  };
+  });
 
   // --- Workbench (quick, project-independent calculators) state ---
   const [vd, setVd] = useState(vdDefault);
@@ -319,7 +320,7 @@ export function App() {
     try {
       let out: CalcResult<any>;
       if (tool === 'voltage') {
-        out = calcVoltageDrop({ ...vd, material: vd.material as 'Cu' | 'Al', phase: vd.phase as '1ph' | '3ph', conduitMagnetic: vd.conduitMagnetic === 'true', ampacityDesignCurrent: +vd.ampacityDesignCurrent, lengthFt: +vd.lengthFt, powerFactor: +vd.powerFactor, nominalVoltage: +vd.nominalVoltage, conductorOperatingTempC: +vd.conductorOperatingTempC, parallelSets: +vd.parallelSets, targetPctVd: +vd.targetPctVd });
+        out = calcVoltageDrop({ ...vd, material: vd.material as 'Cu' | 'Al', phase: vd.phase as '1ph' | '3ph', conduitMagnetic: parseRaceway(vd.conduitMagnetic), ampacityDesignCurrent: +vd.ampacityDesignCurrent, lengthFt: +vd.lengthFt, powerFactor: +vd.powerFactor, nominalVoltage: +vd.nominalVoltage, conductorOperatingTempC: +vd.conductorOperatingTempC, parallelSets: +vd.parallelSets, targetPctVd: +vd.targetPctVd });
       } else if (tool === 'conduit') {
         out = calcConduitFill({ conductors: [{ size: fill.size, count: +fill.count }], conduitType: 'EMT', tradeSize: fill.tradeSize, isNipple: fill.isNipple });
       } else if (tool === 'conductor') {
@@ -327,7 +328,7 @@ export function App() {
           continuousAmps: +cond.continuousAmps, noncontinuousAmps: +cond.noncontinuousAmps, material: cond.material as 'Cu' | 'Al',
           insulationRatedTemp: +cond.insulationRatedTemp as 60 | 75 | 90, terminationTempRating: +cond.terminationTempRating as 60 | 75 | 90,
           ambientTempC: +cond.ambientTempC, cccCount: +cond.cccCount, targetPctVd: +cond.targetPctVd, phase: cond.phase as '1ph' | '3ph',
-          lengthFt: +cond.lengthFt, conduitMagnetic: cond.conduitMagnetic === 'true', powerFactor: +cond.powerFactor,
+          lengthFt: +cond.lengthFt, conduitMagnetic: parseRaceway(cond.conduitMagnetic), powerFactor: +cond.powerFactor,
           nominalVoltage: +cond.nominalVoltage, conductorOperatingTempC: +cond.conductorOperatingTempC, parallelSets: +cond.parallelSets,
         });
       } else if (tool === 'load') {
@@ -347,7 +348,7 @@ export function App() {
           startingMethod: motor.startingMethod as 'DOL' | 'star_delta' | 'soft_start' | 'VFD',
           currentLimitMultipleOfFlc: motor.startingMethod === 'soft_start' || motor.startingMethod === 'VFD' ? +motor.currentLimitMultipleOfFlc : undefined,
           sourceAvailableFaultCurrentA: +motor.sourceAvailableFaultCurrentA,
-          feeder: { size: motor.feederSize, material: motor.feederMaterial as 'Cu' | 'Al', lengthFt: +motor.lengthFt, conduitMagnetic: motor.conduitMagnetic === 'true', conductorOperatingTempC: +motor.conductorOperatingTempC, parallelSets: +motor.parallelSets },
+          feeder: { size: motor.feederSize, material: motor.feederMaterial as 'Cu' | 'Al', lengthFt: +motor.lengthFt, conduitMagnetic: parseRaceway(motor.conduitMagnetic), conductorOperatingTempC: +motor.conductorOperatingTempC, parallelSets: +motor.parallelSets },
         });
       }
       if (hasNonFiniteNumber(out.result)) {
@@ -375,10 +376,10 @@ export function App() {
     <aside className={`rail ${railOpen ? '' : 'collapsed'}`}>
       <div className="brand"><div className="brand-mark"><span></span><span></span><span></span></div>{railOpen && <div><b>EE Workbench</b><small>ENGINEERING CALCS</small></div>}</div>
       <nav>
-        <button className={`nav-item ${view === 'oneline' ? 'active' : ''}`} onClick={() => setView('oneline')}><Network size={18}/>{railOpen && 'One-line'}</button>
-        <button className={`nav-item ${view === 'workbench' ? 'active' : ''}`} onClick={() => setView('workbench')}><Gauge size={18}/>{railOpen && 'Workbench'}</button>
-        <button className={`nav-item ${view === 'field' ? 'active' : ''}`} onClick={() => setView('field')}><ClipboardCheck size={18}/>{railOpen && 'Field'}</button>
-        <button className={`nav-item ${view === 'schedule' ? 'active' : ''}`} onClick={() => setView('schedule')}><Table2 size={18}/>{railOpen && 'Schedule'}</button>
+        <button className={`nav-item ${view === 'oneline' ? 'active' : ''}`} onClick={() => goToView('oneline')}><Network size={18}/>{railOpen && 'One-line'}</button>
+        <button className={`nav-item ${view === 'workbench' ? 'active' : ''}`} onClick={() => goToView('workbench')}><Gauge size={18}/>{railOpen && 'Workbench'}</button>
+        <button className={`nav-item ${view === 'field' ? 'active' : ''}`} onClick={() => goToView('field')}><ClipboardCheck size={18}/>{railOpen && 'Field'}</button>
+        <button className={`nav-item ${view === 'schedule' ? 'active' : ''}`} onClick={() => goToView('schedule')}><Table2 size={18}/>{railOpen && 'Schedule'}</button>
         <button className="nav-item" onClick={() => setShowProjects(true)}><FileText size={18}/>{railOpen && 'Projects'}</button>
         <button className="nav-item" onClick={() => setInfoPanel('standards')}><BookOpen size={18}/>{railOpen && 'Standards'}</button>
       </nav>
@@ -396,7 +397,7 @@ export function App() {
       {view === 'field' ? (
         <FieldView
           projects={projects} activeProjectId={activeProjectId} onSelectProject={selectProject}
-          nodes={nodes} selectedNodeId={fieldSelectedNodeId} onSelectNode={setFieldSelectedNodeId}
+          nodes={nodes} selectedNodeId={fieldSelectedNodeId} onSelectNode={openFieldNode}
         />
       ) : view === 'schedule' ? (
         <ScheduleView projectName={activeProject?.name ?? 'Untitled project'} nodes={nodes} branding={activeProject?.branding} />
@@ -406,13 +407,13 @@ export function App() {
           <div className="card-heading"><div><p className="eyebrow">{activeWbTool.eyebrow}</p><h2>{activeWbTool.label}</h2><p>{activeWbTool.blurb}</p></div><button className="settings" aria-label="Table status" onClick={() => setInfoPanel('standards')}><Settings2 size={17}/></button></div>
 
           {tool === 'voltage' && <div className="form-grid">
-            <Select label="Conductor size" value={vd.size} onChange={updateVd('size')} options={sizes.map(s => ({ value: s, label: `${s} ${+s > 4 ? 'kcmil' : 'AWG'}` }))}/>
+            <Select label="Conductor size" value={vd.size} onChange={updateVd('size')} options={sizes.map(s => ({ value: s, label: conductorSizeLabel(s) }))}/>
             <Select label="Material" value={vd.material} onChange={updateVd('material')} options={materials}/>
             <Input label="Design current" suffix="A" value={vd.ampacityDesignCurrent} onChange={updateVd('ampacityDesignCurrent')}/><Input label="One-way length" suffix="ft" value={vd.lengthFt} onChange={updateVd('lengthFt')}/>
             <Select label="System" value={vd.phase} onChange={updateVd('phase')} options={[{ value: '3ph', label: '3-phase' }, { value: '1ph', label: 'Single-phase' }]}/>
             <Input label="Nominal voltage" suffix="V" value={vd.nominalVoltage} onChange={updateVd('nominalVoltage')}/>
             <Input label="Power factor" value={vd.powerFactor} onChange={updateVd('powerFactor')}/><Input label="Target voltage drop" suffix="%" value={vd.targetPctVd} onChange={updateVd('targetPctVd')}/>
-            <Select label="Raceway" value={vd.conduitMagnetic} onChange={updateVd('conduitMagnetic')} options={[{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }]}/>
+            <Select label="Raceway" value={vd.conduitMagnetic} onChange={updateVd('conduitMagnetic')} options={raceways}/>
             <Input label="Operating temp." suffix="°C" value={vd.conductorOperatingTempC} onChange={updateVd('conductorOperatingTempC')}/>
             <Input label="Parallel sets" value={vd.parallelSets} onChange={updateVd('parallelSets')}/>
           </div>}
@@ -435,7 +436,7 @@ export function App() {
             <Input label="Current-carrying conductors" value={cond.cccCount} onChange={updateCond('cccCount')}/>
             <Select label="System" value={cond.phase} onChange={updateCond('phase')} options={[{ value: '3ph', label: '3-phase' }, { value: '1ph', label: 'Single-phase' }]}/>
             <Input label="One-way length" suffix="ft" value={cond.lengthFt} onChange={updateCond('lengthFt')}/>
-            <Select label="Raceway" value={cond.conduitMagnetic} onChange={updateCond('conduitMagnetic')} options={[{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }]}/>
+            <Select label="Raceway" value={cond.conduitMagnetic} onChange={updateCond('conduitMagnetic')} options={raceways}/>
             <Input label="Power factor" value={cond.powerFactor} onChange={updateCond('powerFactor')}/>
             <Input label="Nominal voltage" suffix="V" value={cond.nominalVoltage} onChange={updateCond('nominalVoltage')}/>
             <Input label="Target voltage drop" suffix="%" value={cond.targetPctVd} onChange={updateCond('targetPctVd')}/>
@@ -444,7 +445,7 @@ export function App() {
           </div>}
 
           {tool === 'load' && <div className="form-grid">
-            <Select label="Occupancy (220.12)" value={load.occupancy} onChange={updateLoad('occupancy')} options={[{ value: 'office', label: 'Office (3.5 VA/ft²)' }, { value: 'warehouse_storage', label: 'Warehouse / storage (0.25 VA/ft²)' }]}/>
+            <Select label="Occupancy (120.42(A))" value={load.occupancy} onChange={updateLoad('occupancy')} options={occupancies}/>
             <Input label="Floor area" suffix="ft²" value={load.areaFt2} onChange={updateLoad('areaFt2')}/>
             <Input label="Receptacle yokes" value={load.receptacleYokeCount} onChange={updateLoad('receptacleYokeCount')}/>
             <Input label="Misc. equipment load" suffix="VA" value={load.miscVa} onChange={updateLoad('miscVa')}/>
@@ -480,7 +481,7 @@ export function App() {
             <Select label="Feeder material" value={motor.feederMaterial} onChange={updateMotor('feederMaterial')} options={materials}/>
             <Select label="Feeder size" value={motor.feederSize} onChange={updateMotor('feederSize')} options={['12', '10', '8', '6', '4', '2', '1/0', '4/0', '250', '500'].map(s => ({ value: s, label: s }))}/>
             <Input label="Feeder length" suffix="ft" value={motor.lengthFt} onChange={updateMotor('lengthFt')}/>
-            <Select label="Raceway" value={motor.conduitMagnetic} onChange={updateMotor('conduitMagnetic')} options={[{ value: 'false', label: 'Non-magnetic' }, { value: 'true', label: 'Steel / magnetic' }]}/>
+            <Select label="Raceway" value={motor.conduitMagnetic} onChange={updateMotor('conduitMagnetic')} options={raceways}/>
             <Input label="Operating temp." suffix="°C" value={motor.conductorOperatingTempC} onChange={updateMotor('conductorOperatingTempC')}/>
             <Input label="Parallel sets" value={motor.parallelSets} onChange={updateMotor('parallelSets')}/>
           </div>}
@@ -528,13 +529,13 @@ export function App() {
           </>}
         </section>
         <aside className="result-card">
-          {selectedNode && activeSubTool && <NodeResultPanel tool={activeSubTool} result={onelineResult} onAudit={() => setShowAudit(true)} onExportPdf={exportPdf} onExportCsv={exportCsv} onExportPanelDirectory={exportPanelDirectory} showCsv={activeSubTool.id === 'balance'} nodeId={selectedNode.id} onOpenFieldView={() => { setFieldSelectedNodeId(selectedNode.id); setView('field'); window.location.hash = fieldViewHash(selectedNode.id); }} />}
+          {selectedNode && activeSubTool && <NodeResultPanel tool={activeSubTool} result={onelineResult} onAudit={() => setShowAudit(true)} onExportPdf={exportPdf} onExportCsv={exportCsv} onExportPanelDirectory={exportPanelDirectory} showCsv={activeSubTool.id === 'balance'} nodeId={selectedNode.id} onOpenFieldView={() => openFieldNode(selectedNode.id)} />}
         </aside>
       </div>}
     </main>
     {showAudit && auditResult && <AuditModal result={auditResult} onClose={() => setShowAudit(false)} />}
     {infoPanel && <InfoModal type={infoPanel} onClose={() => setInfoPanel(null)} />}
-    {showProjects && <ProjectsPanel projects={projects} activeId={activeProjectId} onSelect={selectProject} onRename={rename} onDelete={removeProject} onAdd={addProject} onUpdateBranding={updateBranding} onClose={() => setShowProjects(false)} />}
+    {showProjects && <ProjectsPanel projects={projects} activeId={activeProjectId} onSelect={selectProject} onRename={rename} onDelete={removeProject} onAdd={addProject} onImported={async p => { setProjects(await listProjects()); selectProject(p.id); }} onUpdateBranding={updateBranding} onClose={() => setShowProjects(false)} />}
   </div>;
 }
 
@@ -622,7 +623,7 @@ function PanelBalanceForm({ subData, children, onChangePhaseConfig, onAddRow, on
       <b>Branch circuits & motors (linked from child nodes)</b>
       {childLoads.length === 0 && childMotors.length === 0 ? <small>No branch-circuit or motor children yet — use the tree's "+" on this panel to add one.</small> : <table className="mini-table"><thead><tr><th>Circuit</th><th>VA</th><th>Tap</th><th>Breaker</th></tr></thead>
         <tbody>
-          {childLoads.map(c => <tr key={c.id}><td>{c.name}</td><td>{Number((c.data as any).va) || 0}</td><td><select value={(c.data as any).tap || 'A'} onChange={e => onUpdateChildTap(c.id, e.target.value)}>{PHASE_TAPS.map(t => <option key={t} value={t}>{t}</option>)}</select></td><td>{(c.data as any).breakerA ? `${(c.data as any).breakerA} A` : '—'}</td></tr>)}
+          {childLoads.map(c => { const d = subToolData(c, NODE_TOOLS.load[0]); return <tr key={c.id}><td>{c.name}</td><td>{d.va === '' ? 'missing' : d.va}</td><td><select value={d.tap} onChange={e => onUpdateChildTap(c.id, e.target.value)}>{PHASE_TAPS.map(t => <option key={t} value={t}>{t}</option>)}</select></td><td>{d.breakerA ? `${d.breakerA} A` : '—'}</td></tr>; })}
           {childMotors.map(c => {
             let va: number | null = null;
             try { va = motorChildVa(c); } catch { va = null; }
@@ -651,24 +652,23 @@ function PanelBalanceForm({ subData, children, onChangePhaseConfig, onAddRow, on
 
 /**
  * A project-wide rollup — one flat row per node, from each node's own
- * declared `bomRow` sub-tool (see nodeTools.ts), read from `nodes` (the same
- * live, IndexedDB-backed state every other view reads) so it updates as the
- * project changes without a separate fetch or cache of its own.
+ * declared `bomRow` sub-tool (see nodeTools.ts), calculated from `nodes` (the
+ * same live state every other view reads) so it always matches current inputs.
  */
 function ScheduleView({ projectName, nodes, branding }: { projectName: string; nodes: OneLineNode[]; branding?: ProjectBranding }) {
   const entries: BomEntry[] = nodes
     .slice()
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map(n => ({ nodeName: n.name, nodeType: NODE_TYPE_LABEL[n.type], spec: bomRowsForNode(n) }));
+    .map(n => ({ nodeName: n.name, nodeType: NODE_TYPE_LABEL[n.type], spec: liveBomRows(n, nodes) }));
 
   const exportCsv = () => {
     downloadBlob(`${projectName.replace(/\s+/g, '_')}_schedule.csv`, new Blob([bomCsv(entries, branding)], { type: 'text/csv' }));
   };
-  const exportPdf = async () => {
+  const exportPdf = () => reportFailure('export the schedule PDF', async () => {
     const { generateBomPdf } = await import('../../src/core/report/pdf');
     const bytes = await generateBomPdf({ projectName, generatedAt: new Date(), entries, branding });
     downloadBlob(`${projectName.replace(/\s+/g, '_')}_schedule.pdf`, new Blob([bytes as BlobPart], { type: 'application/pdf' }));
-  };
+  });
 
   return <div className="schedule-view">
     <section className="calculator-card">
@@ -695,15 +695,37 @@ function ScheduleView({ projectName, nodes, branding }: { projectName: string; n
 
 // ---------------- Result panels ----------------
 
+/** Shows a failure instead of leaving a button that appears to do nothing. */
+async function reportFailure(action: string, fn: () => Promise<void>) {
+  try { await fn(); } catch (error) {
+    window.alert(`Couldn't ${action}. ${error instanceof Error ? error.message : 'Unknown error.'}`);
+  }
+}
+
+/** The result's own warnings, on the card itself — not only inside the audit trail. Most serious first. */
+function ResultWarnings({ warnings }: { warnings: CalcWarning[] }) {
+  return <>{(['violation', 'warning', 'info'] as const).map(level => {
+    const items = warnings.filter(w => w.level === level);
+    if (items.length === 0) return null;
+    const style = WARNING_STYLE[level];
+    return <div key={level} className={`callout ${style.className}`}><span className="callout-heading">{style.heading}</span>
+      {items.map((w, i) => <p key={i}><style.icon size={15}/>{w.message}</p>)}
+    </div>;
+  })}</>;
+}
+
 function NodeResultPanel({ tool, result, onAudit, onExportPdf, onExportCsv, onExportPanelDirectory, showCsv, nodeId, onOpenFieldView }: { tool: SubTool; result: CalcResult<any> | { error: PresentedError } | null; onAudit: () => void; onExportPdf: () => void; onExportCsv: () => void; onExportPanelDirectory: () => void; showCsv: boolean; nodeId: string; onOpenFieldView: () => void }) {
   const isError = !result || 'error' in result;
   const r = !isError ? (result as CalcResult<any>).result : null;
   const m = r ? tool.metric(r) : null;
+  const warnings = !isError ? (result as CalcResult<any>).warnings : [];
+  const status = resultStatus(warnings, m?.danger);
   return <>
-    <div className="result-top"><div><p className="eyebrow">LIVE RESULT</p><h2>{tool.label}</h2></div>{m && <span className={`status ${m.danger ? 'danger' : 'pass'}`}>{m.danger ? 'Review' : 'Within target'}</span>}</div>
+    <div className="result-top"><div><p className="eyebrow">LIVE RESULT</p><h2>{tool.label}</h2></div>{m && <span className={`status ${status.className}`}>{status.label}</span>}</div>
     {isError && <ErrorState error={result && 'error' in result ? result.error : { kind: 'input', heading: 'Nothing to calculate yet', detail: 'Fill in the fields above.' }} />}
     {m && <><div className="main-metric"><strong>{m.value}<small>{m.unit}</small></strong><span>{m.label}</span></div>
       <div className="result-rows">{tool.rows(r).map((row, i) => <div key={i}><span>{row.label}</span><b>{row.value}</b></div>)}</div></>}
+    <ResultWarnings warnings={warnings} />
     {tool.fieldCheck && <div className="field-ref-strip">
       <span>Field ref <code>{shortNodeRef(nodeId)}</code></span>
       <button type="button" onClick={onOpenFieldView}><ClipboardCheck size={13}/> Open in Field view</button>
@@ -723,17 +745,17 @@ function WorkbenchResultPanel({ tool, result, onAudit }: { tool: Tool; result: C
   const isError = 'error' in result;
   const label = TOOLS.find(t => t.id === tool)!.label;
   const r = !isError ? result.result : null;
-  const danger = isError || (r && ('fits' in r && r.fits === false)) || (r && ('terminalVoltageDipPct' in r && r.terminalVoltageDipPct > 15));
+  const status = !isError ? resultStatus(result.warnings) : { label: 'Review', className: 'warn' };
 
   return <>
-    <div className="result-top"><div><p className="eyebrow">LIVE RESULT</p><h2>{label}</h2></div><span className={`status ${danger ? 'danger' : 'pass'}`}>{danger ? 'Review' : 'Within target'}</span></div>
+    <div className="result-top"><div><p className="eyebrow">LIVE RESULT</p><h2>{label}</h2></div><span className={`status ${status.className}`}>{status.label}</span></div>
     {isError && <ErrorState error={result.error} />}
 
     {!isError && tool === 'voltage' && <><div className="main-metric"><strong>{fmt(r.pctVdExact)}<small>%</small></strong><span>exact voltage drop</span></div><div className="meter"><i style={{ width: `${Math.min(100, r.pctVdExact / 5 * 100)}%` }}/></div><div className="metric-scale"><span>0%</span><span>3% target</span><span>5%</span></div><div className="result-rows"><div><span>Voltage loss</span><b>{fmt(r.vdExact)} V</b></div><div><span>Approx. method</span><b>{fmt(r.pctVdApprox)}%</b></div><div><span>Resistance, adjusted</span><b>{fmt(r.rAdjustedOhmPerKft, 3)} Ω/kft</b></div></div></>}
 
     {!isError && tool === 'conduit' && <><div className="main-metric"><strong>{fmt(r.fillPct, 1)}<small>%</small></strong><span>raceway fill</span></div><div className="meter"><i style={{ width: `${Math.min(100, r.fillPct)}%` }}/></div><div className="metric-scale"><span>0%</span><span>{fmt(r.fillLimitPct * 100, 0)}% limit</span><span>100%</span></div><div className="result-rows"><div><span>Conductor area</span><b>{fmt(r.totalConductorArea, 4)} in²</b></div><div><span>Allowed area</span><b>{fmt(r.allowedArea, 4)} in²</b></div><div><span>Conduit area</span><b>{fmt(r.conduitInteriorArea100pct, 3)} in²</b></div></div></>}
 
-    {!isError && tool === 'conductor' && <><div className="main-metric"><strong>{r.chosenSize}</strong><span>{typeof r.chosenSize === 'string' && +r.chosenSize > 4 ? 'kcmil' : 'AWG'} · {r.iterations} iteration{r.iterations === 1 ? '' : 's'}</span></div><div className="result-rows"><div><span>Design current</span><b>{fmt(r.designCurrent, 1)} A</b></div><div><span>Final ampacity</span><b>{fmt(r.finalAmpacity, 1)} A</b></div><div><span>%VD (exact)</span><b>{fmt(r.pctVdExact)}%</b></div><div><span>EGC size</span><b>{r.egcSize}</b></div><div><span>OCPD</span><b>{r.ocpdSize} A</b></div></div></>}
+    {!isError && tool === 'conductor' && <><div className="main-metric"><strong>{r.chosenSize}</strong><span>{conductorSizeUnit(r.chosenSize)} · {r.iterations} iteration{r.iterations === 1 ? '' : 's'}</span></div><div className="result-rows"><div><span>Design current</span><b>{fmt(r.designCurrent, 1)} A</b></div><div><span>Ampacity (per set)</span><b>{fmt(r.finalAmpacity, 1)} A</b></div><div><span>%VD (exact)</span><b>{fmt(r.pctVdExact)}%</b></div><div><span>EGC size</span><b>{conductorSizeLabel(r.egcSize)}</b></div><div><span>OCPD</span><b>{r.ocpdSize} A</b></div></div></>}
 
     {!isError && tool === 'load' && <><div className="main-metric"><strong>{fmt(r.connectedVa / 1000)}<small>kVA</small></strong><span>connected load</span></div><div className="result-rows"><div><span>Lighting</span><b>{fmt(r.lightingVa, 0)} VA</b></div><div><span>Receptacles</span><b>{fmt(r.receptacleVa, 0)} VA</b></div><div><span>Misc.</span><b>{fmt(r.miscVa, 0)} VA</b></div><div><span>Motor</span><b>{fmt(r.motorVa, 0)} VA</b></div></div></>}
 
@@ -743,16 +765,18 @@ function WorkbenchResultPanel({ tool, result, onAudit }: { tool: Tool; result: C
 
     {!isError && tool === 'motor' && <><div className="main-metric"><strong>{fmt(r.terminalVoltageDipPct)}<small>%</small></strong><span>terminal starting dip</span></div><div className="meter"><i style={{ width: `${Math.min(100, r.terminalVoltageDipPct / 15 * 100)}%` }}/></div><div className="metric-scale"><span>0%</span><span>15% guideline</span></div><div className="result-rows"><div><span>FLC</span><b>{fmt(r.flc, 1)} A</b></div><div><span>LRA ({r.lraSource.replace(/_/g, ' ')})</span><b>{fmt(r.lra, 1)} A</b></div><div><span>Actual starting current</span><b>{fmt(r.actualStartingCurrent, 1)} A</b></div><div><span>Bus dip</span><b>{fmt(r.busVoltageDipPct)}%</b></div></div></>}
 
+    {!isError && <ResultWarnings warnings={result.warnings} />}
+
     {!isError && <button className="audit-link" onClick={onAudit}><ClipboardCheck size={17}/> View calculation trail <ArrowUpRight size={15}/></button>}
   </>;
 }
 
 // ---------------- Modals ----------------
 
-function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd, onUpdateBranding, onClose }: {
+function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd, onImported, onUpdateBranding, onClose }: {
   projects: Project[]; activeId: string | null;
   onSelect: (id: string) => void; onRename: (id: string, name: string) => void; onDelete: (id: string) => void; onAdd: (name: string) => void;
-  onUpdateBranding: (id: string, branding: ProjectBranding) => void; onClose: () => void;
+  onImported: (project: Project) => void; onUpdateBranding: (id: string, branding: ProjectBranding) => void; onClose: () => void;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
@@ -761,6 +785,15 @@ function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd
   const startEdit = (p: Project) => { setEditingId(p.id); setDraft(p.name); };
   const commitEdit = () => { if (editingId) onRename(editingId, draft); setEditingId(null); };
   const submitNew = () => { if (newName.trim()) { onAdd(newName.trim()); setNewName(''); } };
+
+  const confirmDelete = (p: Project) => {
+    if (window.confirm(`Delete "${p.name}"? Its one-line tree, calculations and field measurements will be permanently removed. Download a backup first if you might need it.`)) onDelete(p.id);
+  };
+  const backUp = (p: Project) => reportFailure('back up this project', async () => {
+    const backup = await exportProjectBackup(p.id);
+    downloadBlob(`${p.name.replace(/[^A-Za-z0-9-]+/g, '_')}_backup.json`, new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
+  });
+  const importFile = (file: File) => reportFailure('import this backup', async () => onImported(await importProjectBackup(await file.text())));
 
   const activeProject = projects.find(p => p.id === activeId) ?? null;
   const [firmName, setFirmName] = useState(activeProject?.branding?.firmName ?? '');
@@ -774,20 +807,22 @@ function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd
   return <div className="modal-backdrop" onMouseDown={onClose}>
     <section className="projects-modal" onMouseDown={e => e.stopPropagation()}>
       <div className="modal-head"><div><p className="eyebrow">PROJECTS</p><h2>Switch or manage projects</h2></div><button className="icon-button" aria-label="Close" onClick={onClose}><X size={19}/></button></div>
-      <p>Each project keeps its own one-line tree and calculations, saved locally in this browser.</p>
+      <p>Each project keeps its own one-line tree and calculations, saved only in this browser. Download a backup to keep a copy or move it to another computer.</p>
       <ul className="project-list">
         {projects.map(p => <li key={p.id} className={`project-row ${p.id === activeId ? 'active' : ''}`}>
           {editingId === p.id
             ? <input autoFocus value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') commitEdit(); if (e.key === 'Escape') setEditingId(null); }} onBlur={commitEdit} />
             : <button className="select" onClick={() => onSelect(p.id)}>{p.id === activeId && <span className="active-dot" />}{p.name}</button>}
           {editingId !== p.id && <button className="row-icon" aria-label={`Rename ${p.name}`} onClick={() => startEdit(p)}><Pencil size={14}/></button>}
-          <button className="row-icon danger" aria-label={`Delete ${p.name}`} onClick={() => onDelete(p.id)}><Trash2 size={14}/></button>
+          <button className="row-icon" title="Download backup" aria-label={`Download backup of ${p.name}`} onClick={() => backUp(p)}><FileDown size={14}/></button>
+          <button className="row-icon danger" title="Delete" aria-label={`Delete ${p.name}`} onClick={() => confirmDelete(p)}><Trash2 size={14}/></button>
         </li>)}
       </ul>
       <div className="project-add">
         <input placeholder="New project name" value={newName} onChange={e => setNewName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') submitNew(); }} />
         <button className="calculate" onClick={submitNew}><Plus size={16}/> Add</button>
       </div>
+      <label className="import-backup"><Upload size={14}/> Import a backup<input type="file" accept=".json,application/json" onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void importFile(file); }}/></label>
       {activeProject && <div className="branding-block">
         <p className="eyebrow">REPORT BRANDING · {activeProject.name}</p>
         <p className="branding-hint">Applied to this project's PDF/CSV export headers in place of "EE Workbench". Text only — leave blank to use the default.</p>
@@ -802,6 +837,6 @@ function ProjectsPanel({ projects, activeId, onSelect, onRename, onDelete, onAdd
 }
 
 function InfoModal({ type, onClose }: { type: 'standards' | 'help'; onClose: () => void }) {
-  const content = type === 'standards' ? ['STANDARDS STATUS', 'NEC 2023 table coverage', 'This UI exposes only the kernel’s verified subset. Unsupported values are blocked instead of estimated.'] : ['QUICK HELP', 'Use the workbench', 'Build a one-line: select a node in the tree (or add one), fill in its form, and the result card updates live. Panels auto-pull branch-circuit VA from Load children for phase balancing; feeders and motors can pull available fault current from their parent. Export a PDF calc package or CSV from any node.'];
+  const content = type === 'standards' ? ['STANDARDS STATUS', 'NEC 2026 table coverage', 'This UI exposes only the kernel’s verified subset. Unsupported values are blocked instead of estimated.'] : ['QUICK HELP', 'Use the workbench', 'Build a one-line: select a node in the tree (or add one), fill in its form, and the result card updates live. Panels auto-pull branch-circuit VA from Load children for phase balancing; feeders and motors can pull available fault current from their parent. Export a PDF calc package or CSV from any node.'];
   return <div className="modal-backdrop" onMouseDown={onClose}><section className="info-modal" onMouseDown={e => e.stopPropagation()}><button className="icon-button close-modal" aria-label="Close" onClick={onClose}><X size={19}/></button><p className="eyebrow">{content[0]}</p><h2>{content[1]}</h2><p>{content[2]}</p><button className="calculate" onClick={onClose}>Done</button></section></div>;
 }

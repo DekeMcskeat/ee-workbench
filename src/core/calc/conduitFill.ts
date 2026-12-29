@@ -33,7 +33,7 @@ export function calcConduitFill(input: ConduitFillInput): CalcResult<ConduitFill
       substitution: `${c.count} × ${area} in²`,
       resultValue: subtotal,
       resultUnit: 'in²',
-      codeRefs: [{ standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 5' }],
+      codeRefs: [{ standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 5' }],
     });
   }
 
@@ -50,8 +50,8 @@ export function calcConduitFill(input: ConduitFillInput): CalcResult<ConduitFill
     resultValue: fillPct,
     resultUnit: '%',
     codeRefs: [
-      { standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 1' },
-      { standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 4' },
+      { standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 1' },
+      { standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 4' },
     ],
   });
 
@@ -62,7 +62,7 @@ export function calcConduitFill(input: ConduitFillInput): CalcResult<ConduitFill
       message: `Conduit fill exceeds ${(limitPct * 100).toFixed(0)}% limit by ${marginPct.toFixed(1)}%. ${
         marginPct < 2 ? 'This is a boundary case — recompute with exact manufacturer conductor OD if this is a close call.' : ''
       } Upsize conduit or reduce conductor count.`,
-      codeRef: { standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 1' },
+      codeRef: { standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 1' },
     });
   } else if ((allowedArea - totalArea) / allowedArea < 0.02) {
     warnings.push({
@@ -77,6 +77,6 @@ export function calcConduitFill(input: ConduitFillInput): CalcResult<ConduitFill
     result: { totalConductorArea: totalArea, conduitInteriorArea100pct: interior100, fillLimitPct: limitPct, allowedArea, fillPct, fits },
     warnings,
     assumptions: [],
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 1, 4, 5' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 1, 4, 5' }],
   };
 }

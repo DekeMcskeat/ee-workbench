@@ -49,7 +49,7 @@ export function sizeTransformer(input: TransformerSizingInput): CalcResult<Trans
     formulaLatex: 'I_{sc} = FLA_{sec} \\times 100 / \\%Z',
     substitution: `${secondaryFla.toFixed(2)} × 100 / ${pctZ}`,
     resultValue: isc, resultUnit: 'A',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '450.3(B)', note: 'Standard point-to-point method' }],
+    codeRefs: [{ standard: 'IEEE_SC_PTP', edition: 'n/a', note: 'Infinite-bus transformer fault current (not an NEC formula)' }],
   });
 
   assumptions.push({
@@ -68,30 +68,22 @@ export function sizeTransformer(input: TransformerSizingInput): CalcResult<Trans
     result: { primaryFla, secondaryFla, secondaryAvailableFaultCurrent: isc },
     warnings,
     assumptions,
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '450.3(B)' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: '450.5(B)', note: 'Governs transformer overcurrent protection, which is not sized here' }],
   };
 }
 
 // ---------- Point-to-point downstream SCC ----------
 //
-// FORMULA SOURCING (2026 review): the f-factor/M-multiplier shape below is
-// the standard "Point-To-Point Method" as published in the Cooper Bussmann
-// SPD (Selecting Protective Devices) handbook and echoed identically by
-// IEEE Std 241/242 and other manufacturers' (Eaton, Square D) application
-// guides:
-//   f = (1.73 x L x I) / (C x N)        [three-phase faults]
+// FORMULA SOURCING: the three-phase point-to-point method as published by
+// Eaton/Bussmann ("Short Circuit Current Calculations"):
+//   f = (1.732 x L x I) / (C x n x E_L-L)
 //   M = 1 / (1 + f)
 //   Isc_downstream = Isc_upstream x M
-// An earlier version of this function also divided f by line-to-line
-// voltage. That extra term is NOT part of the published method — the C-value
-// tables already encode the voltage/impedance relationship the formula
-// needs, so re-dividing by voltage silently made feeders look like they
-// attenuate fault current far less than they actually do (non-conservative,
-// i.e. downstream equipment could look adequately rated when it is not).
-// Confirmed against the public-domain formula shape and corrected;
-// `lineToLineVoltage` has been removed from this calc's inputs since the
-// method does not use it. See VERIFICATION.md for the dated note on this
-// correction.
+// E_L-L IS part of the method. Engine 0.3.1 dropped it, which overstated f by
+// a factor of the system voltage and so reported far too LITTLE downstream
+// fault current — unsafe for an interrupting-rating check. Bussmann's own
+// worked example (f = 1.732 x 50 x 49,803 / (22,185 x 480) = 0.4050) is
+// pinned in transformer.test.ts. See VERIFICATION.md.
 //
 // The conductor constant `C` itself remains a REQUIRED user input, not a
 // table baked into this app. Unlike NEC table text, published C-value
@@ -106,6 +98,8 @@ export interface DownstreamSccInput {
   lengthFt: number;
   conductorConstantC: number; // required — sourced by the caller from a verified point-to-point C-value table (e.g. Bussmann SPD); not fabricated in-app.
   parallelSets: number;
+  /** System line-to-line voltage at this feeder, V. Required — never defaulted. */
+  lineToLineVoltage: number;
   includeMotorContribution?: { totalMotorFla: number };
 }
 
@@ -121,25 +115,33 @@ export function calcDownstreamScc(input: DownstreamSccInput): CalcResult<Downstr
   const warnings: CalcWarning[] = [];
   const assumptions: Assumption[] = [];
 
-  const f = input.lengthFt === 0
-    ? 0
-    : (1.732 * input.lengthFt * input.upstreamIsc) / (input.conductorConstantC * input.parallelSets);
+  const vLL = requireDefined(input.lineToLineVoltage, 'lineToLineVoltage');
+  const positive: [string, number][] = [
+    ['Upstream fault current', input.upstreamIsc], ['Conductor constant C', input.conductorConstantC],
+    ['Parallel sets', input.parallelSets], ['Line-to-line voltage', vLL],
+  ];
+  for (const [label, value] of positive) {
+    if (!(value > 0)) throw new Error(`${label} must be greater than zero.`);
+  }
+  if (!(input.lengthFt >= 0)) throw new Error('One-way length cannot be negative.');
+
+  const f = (1.732 * input.lengthFt * input.upstreamIsc) / (input.conductorConstantC * input.parallelSets * vLL);
   const m = 1 / (1 + f);
   const downstreamIsc = input.upstreamIsc * m;
 
   trace.push({
     step: 'f-factor',
-    formulaLatex: 'f = 1.732 L I / (C n)',
-    substitution: `1.732 × ${input.lengthFt} × ${input.upstreamIsc} / (${input.conductorConstantC} × ${input.parallelSets})`,
+    formulaLatex: 'f = 1.732 L I / (C n E_{LL})',
+    substitution: `1.732 × ${input.lengthFt} × ${input.upstreamIsc} / (${input.conductorConstantC} × ${input.parallelSets} × ${vLL})`,
     resultValue: f,
-    codeRefs: [{ standard: 'IEEE_SC_PTP', edition: 'n/a', note: 'Point-to-point method (Bussmann SPD / IEEE 241-242) — confirmed formula, no voltage term' }],
+    codeRefs: [{ standard: 'IEEE_SC_PTP', edition: 'n/a', note: 'Point-to-point method, three-phase fault (Eaton/Bussmann)' }],
   });
   trace.push({ step: 'M multiplier', formulaLatex: 'M = 1/(1+f)', resultValue: m });
   trace.push({ step: 'Downstream Isc', formulaLatex: 'I_{sc,ds} = I_{sc,us} \\times M', resultValue: downstreamIsc, resultUnit: 'A' });
 
   assumptions.push({
     kind: 'other',
-    text: `Conductor constant C = ${input.conductorConstantC} used per the point-to-point method (f = 1.73 x L x I / (C x N); formula confirmed against the published Bussmann SPD / IEEE 241-242 method). C itself varies by conductor size/material/conduit and was supplied directly by the caller from a verified point-to-point C-value reference table — this app does not embed that table (it is proprietary reference data, not NEC text), so re-verify the specific C value used against your reference before relying on this result for anything real.`,
+    text: `Conductor constant C = ${input.conductorConstantC} used per the point-to-point method (three-phase fault, f = 1.732 x L x I / (C x n x E_L-L), Eaton/Bussmann). C itself varies by conductor size/material/conduit and was supplied directly by the caller from a verified point-to-point C-value reference table — this app does not embed that table (it is proprietary reference data, not NEC text), so re-verify the specific C value used against your reference before relying on this result for anything real.`,
   });
 
   let downstreamIscWithMotorContribution: number | undefined;
@@ -172,7 +174,7 @@ export function checkInterruptingRating(iscAtBus: number, deviceInterruptingRati
     return [{
       level: 'violation',
       message: `Available fault current (${iscAtBus.toFixed(0)}A) exceeds device interrupting rating (${deviceInterruptingRating.toFixed(0)}A).`,
-      codeRef: { standard: 'NEC', edition: '2023', section: '110.9' },
+      codeRef: { standard: 'NEC', edition: '2026', section: '110.9' },
     }];
   }
   return [];

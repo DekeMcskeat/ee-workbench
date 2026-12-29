@@ -166,6 +166,7 @@ button.crumb:hover b { text-decoration: underline; color: var(--accent); }
 .result-top { display: flex; align-items: start; justify-content: space-between; }
 .status { font: 600 10px 'JetBrains Mono'; border-radius: 999px; padding: 5px 8px; }
 .status.pass { background: var(--ok-soft); color: var(--ok); }
+.status.warn { background: var(--warn-soft); color: var(--warn); }
 .status.danger { background: var(--danger-soft); color: var(--danger); }
 .main-metric { padding: 31px 0 17px; }
 .main-metric strong { font: 600 48px 'JetBrains Mono'; letter-spacing: -1.5px; color: var(--text); }
@@ -226,6 +227,10 @@ button.crumb:hover b { text-decoration: underline; color: var(--accent); }
 .project-row .row-icon.danger:hover { background: var(--danger-soft); color: var(--danger); }
 .project-add { display: flex; gap: 8px; margin-top: 8px; border-top: 1px solid var(--border); padding-top: 16px; }
 .project-add input { flex: 1; border: 1px solid var(--border); border-radius: 8px; padding: 0 11px; height: 38px; font: 500 13px inherit; background: var(--surface); color: var(--text); }
+.import-backup { display: inline-flex; align-items: center; gap: 7px; margin-top: 12px; font-size: 12px; font-weight: 600; color: var(--accent); cursor: pointer; border-radius: 6px; }
+.import-backup:hover { text-decoration: underline; }
+.import-backup:focus-within { outline: 2px solid var(--accent); outline-offset: 3px; }
+.import-backup input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .branding-block { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 16px; }
 .branding-hint { font-size: 11px; color: var(--text-mute); margin: 2px 0 12px; }
 .branding-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }

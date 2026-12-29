@@ -1,7 +1,7 @@
 import { requireDefined } from '../domain/errors';
 import { CalcResult, CalcWarning, TraceStep, ENGINE_VERSION, Assumption } from '../domain/trace';
 import { lookupMotorFlc, resolveMotorLra, MotorVoltage, NemaCodeLetter, NemaDesignLetter } from '../tables/table430';
-import { lookupTable9 } from '../tables/chapter9';
+import { lookupTable9, RESISTANCE_TEMP_COEFFICIENT, type Raceway } from '../tables/chapter9';
 import type { ConductorMaterial } from '../tables/table310_16';
 
 export type StartingMethod = 'DOL' | 'star_delta' | 'soft_start' | 'VFD';
@@ -22,7 +22,7 @@ export interface MotorStartingInput {
     size: string;
     material: ConductorMaterial;
     lengthFt: number; // one-way
-    conduitMagnetic: boolean;
+    conduitMagnetic: Raceway;
     conductorOperatingTempC: number;
     parallelSets: number;
   };
@@ -60,13 +60,13 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
   const hpNum = requireDefined(parseFloat(input.hp), 'hp');
   const isc = requireDefined(input.sourceAvailableFaultCurrentA, 'sourceAvailableFaultCurrentA');
 
-  const flc = lookupMotorFlc(input.hp, input.voltage);
+  const flc = lookupMotorFlc(input.hp, input.voltage, input.phase);
   trace.push({
     step: 'Full-load current (FLC)',
     formulaLatex: 'FLC = \\text{Table 430.250}(HP, V)',
     resultValue: flc,
     resultUnit: 'A',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: '430.250' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: '430.250' }],
   });
 
   const lraRes = resolveMotorLra({
@@ -80,7 +80,7 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
     formulaLatex: 'LRA = \\text{(nameplate)} \\mid \\text{code-letter back-solve} \\mid \\text{design-letter rule of thumb}',
     resultValue: lraRes.lra,
     resultUnit: 'A',
-    codeRefs: [{ standard: 'NEMA', edition: 'MG 1', table: '430.7(B) code letters', note: 'NEC 430.248-430.251 are FLC tables, not LRA — never sourced from them' }],
+    codeRefs: [{ standard: 'NEMA', edition: 'MG 1', table: '430.7(B) code letters', note: 'NEC Tables 430.251(A) and (B) list locked-rotor currents for selecting disconnects and controllers only, so they are not used here' }],
   });
 
   // Starting-method reduction of line current drawn at rated voltage
@@ -127,7 +127,7 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
 
   // Cable impedance (one-way, per phase)
   const { r: rCable1k, x: xCable1k } = lookupTable9(input.feeder.size, input.feeder.material, input.feeder.conduitMagnetic);
-  const alpha = input.feeder.material === 'Cu' ? 0.00323 : 0.00403;
+  const alpha = RESISTANCE_TEMP_COEFFICIENT[input.feeder.material];
   const rCableAdj1k = rCable1k * (1 + alpha * (input.feeder.conductorOperatingTempC - 75));
   const rCable = (rCableAdj1k * (input.feeder.lengthFt / 1000)) / input.feeder.parallelSets;
   const xCable = (xCable1k * (input.feeder.lengthFt / 1000)) / input.feeder.parallelSets;
@@ -138,7 +138,7 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
     substitution: `R=${rCableAdj1k.toFixed(4)} Ω/kft × ${input.feeder.lengthFt}/1000 / ${input.feeder.parallelSets} = ${rCable.toFixed(5)}; X=${xCable1k} Ω/kft × ${input.feeder.lengthFt}/1000 / ${input.feeder.parallelSets} = ${xCable.toFixed(5)}`,
     resultValue: zCable,
     resultUnit: 'ohm',
-    codeRefs: [{ standard: 'NEC', edition: '2023', table: 'Chapter 9 Table 9' }],
+    codeRefs: [{ standard: 'NEC', edition: '2026', table: 'Chapter 9 Table 9' }],
   });
 
   const rUpstream = rCable; // source R = 0 under the reactive-source assumption
@@ -216,9 +216,9 @@ export function calcMotorStarting(input: MotorStartingInput): CalcResult<MotorSt
     warnings,
     assumptions,
     codeRefs: [
-      { standard: 'NEC', edition: '2023', table: '430.250' },
+      { standard: 'NEC', edition: '2026', table: '430.250' },
       { standard: 'NEMA', edition: 'MG 1', section: '430.7(B)' },
-      { standard: 'NEC', edition: '2023', section: '430.22 / 430.24 / 430.52' },
+      { standard: 'NEC', edition: '2026', section: '430.22 / 430.24 / 430.52' },
     ],
   };
 }

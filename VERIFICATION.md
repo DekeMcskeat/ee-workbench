@@ -6,7 +6,7 @@ Status of the physical-codebook verification pass called for in `README.md`
 ## How to use this
 
 1. Get free read access to the official text: register (free, email only) at
-   nfpa.org for the NFPA 70 (2023) online viewer. Free-access program:
+   nfpa.org for the NFPA 70 online viewer. Free-access program:
    https://www.nfpa.org/for-professionals/codes-and-standards/list-of-codes-and-standards/free-access
 2. Open the table this file lists and compare it row-by-row against
    `src/core/tables/*.ts`.
@@ -16,6 +16,35 @@ Status of the physical-codebook verification pass called for in `README.md`
    "unverified transcription" banner for that calculator can come out of the
    UI and the sourcing-note comment in the table file can be updated to say
    verified, by whom, and on what date/edition.
+
+## NEC 2026 review completed 2026-12-28 (engine 0.5.0)
+
+Every table and section reference in the engine was compared with the NFPA 70,
+2026 edition, using page images. This was an AI-assisted review: have a
+qualified person confirm it before relying on it. It supersedes the edition
+notes in the older passes below.
+
+| Table (2026 number) | Result |
+|---|---|
+| 310.16, 310.15(B)(1)(1), 310.15(C)(1) | Match |
+| 240.4(D) | Match |
+| 240.6(A) | 10 A added. 15 A stays the smallest device selected, because 10 A circuits may not supply receptacles (210.18, 210.23(A)) |
+| 250.122 | **Corrected:** aluminum at 5000 and 6000 A is 1250 kcmil (was 1200) |
+| 430.250 | **Corrected:** 125, 150 and 200 HP are listed at 200, 208 and 230 V, and were wrongly refused |
+| 430.7(B) | Match |
+| 120.42(A), office and warehouse | Values match. **Guidance corrected:** the 2026 values no longer include the 125% continuous-load factor (see Annex D, Example D3) |
+| Chapter 9 Tables 1, 4 (EMT), 5 (THHN) | Match |
+| Chapter 9 Table 9 | Match. **Added** the aluminum-conduit resistance column, which PVC values had stood in for |
+| Chapter 9 Table 8, Note 2 | **Corrected:** aluminum temperature coefficient is 0.00330 at 75°C (was 0.00403) |
+
+Rules corrected:
+
+- Office receptacle load is at least 1 VA/ft² (120.14(J), 120.43).
+- Single-phase motors are refused; the engine had used three-phase currents for them.
+
+Sections renumbered in this edition or corrected here: Article 220 is now 120,
+215.2 is 215.4, 450.3(B) is 450.5(B), and the rule for larger ground wires is
+250.122(D). The capacitor disconnect rating is in 460.10.
 
 ## Cross-check pass completed 2026-09-15 (AI review against training data — NOT a substitute for step 2 above)
 
@@ -56,24 +85,22 @@ entry, suggesting a copy/paste slip). Corrected in `table430.ts`.
 | 11 | Ch.9 Table 5 — THHN conductor areas | `chapter9.ts` | ✅ exact match | ✅ exact match vs. 2017 text |
 | 12 | Ch.9 Table 9 — AC resistance/reactance | `chapter9.ts` | ⚠️ spot-checked only — lower confidence, more decimal precision than reliably recalled | ✅ **resolved**: the earlier `0.69` reading was a column mix-up, not a transcription error — `0.69` is the table's "Effective Z at 0.85 PF, Uncoated Copper, PVC Conduit" column, a different quantity from AC resistance. `0.78` is confirmed correct for 8 AWG Cu resistance (`rPvc`/`rSteel`) against the 2017 text. |
 
-## Formula check completed 2026-09-15 — point-to-point fault current method (`calcDownstreamScc`)
+## Formula check — point-to-point fault current method (`calcDownstreamScc`)
 
-This isn't a table-transcription check (`calcDownstreamScc` in
-`src/core/calc/transformer.ts` doesn't use an NEC table at all — it's an
-IEEE/Bussmann fault-current *method*), but the same "confirm before trusting"
-standard applies since it feeds fault-current results directly.
+**Correction (engine 0.4.0).** The 2026-09-15 check recorded here concluded that
+line-to-line voltage is not part of the formula, and engine 0.3.1 removed it.
+That was wrong. Eaton/Bussmann's published three-phase method is
 
-Found and fixed one real formula bug: the `f`-factor was dividing by
-`lineToLineVoltage` in addition to the conductor constant `C`. The standard
-published Point-to-Point Method (Cooper Bussmann SPD handbook; same shape in
-IEEE Std 241/242 and other manufacturers' application guides) is
-`f = (1.73 x L x I) / (C x N)` — voltage is already encoded in how the
-C-value tables are derived and does not reappear as a separate divisor. The
-extra voltage term made feeders look like they attenuate available fault
-current far less than they actually do (non-conservative for an
-interrupting-rating check). Corrected in `transformer.ts`; the now-unused
-`lineToLineVoltage` input was removed from `DownstreamSccInput` and from the
-UI's Fault Current tool (`ui/src/nodeTools.ts`).
+    f = (1.732 x L x I) / (C x n x E_L-L)      M = 1 / (1 + f)
+
+https://www.eaton.com/content/dam/eaton/products/electrical-circuit-protection/fuses/solution-center/bus-ele-tech-lib-short-circuit-current-calculations.pdf
+
+Without the voltage, `f` is too large by a factor of the system voltage, so the
+app reported far too little fault current (about 115 A instead of 14,700 A for
+20 kA, 100 ft, C = 20,000 at 480 V) and passed devices with inadequate
+interrupting ratings. **Redo any fault-current or interrupting-rating check made
+with engine 0.3.1.** Two of the published worked examples (f = 0.4050 and
+0.0349) are now tests in `transformer.test.ts`.
 
 The conductor constant `C` itself is unchanged: it remains a required,
 explicitly-sourced user input, not a table this app embeds — published
@@ -108,9 +135,11 @@ table coverage, not a gap in this pass.
 
 ## Not yet populated (unchanged from README "Known gaps")
 
-- NEC Table 430.251 does not exist as a real citation (already correctly
-  handled — LRA is resolved via nameplate/code-letter/design-letter instead).
-- Table 220.12 — only `office` and `warehouse_storage` populated.
+- NEC Tables 430.251(A) and (B) list locked-rotor currents for selecting
+  disconnecting means and controllers only. LRA is resolved from the nameplate,
+  code letter or design letter instead.
+- Table 120.42(A): only `office` and `warehouse_storage` are populated.
+- Table 430.248 (single-phase motors) is not populated.
 - Chapter 9 Table 9 sizes/materials outside the current 14 AWG–1000 kcmil
   Cu/Al range, if any additional sizes are ever needed.
 - Table 430.250's unity-power-factor column for *synchronous* motors

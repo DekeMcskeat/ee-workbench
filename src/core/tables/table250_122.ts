@@ -1,13 +1,7 @@
 /**
- * NEC Table 250.122 — Minimum size Equipment Grounding Conductors.
- * Keyed by OCPD rating (round UP to next listed row, per code note).
- * SOURCING NOTE: originally a third-party transcription, cross-verified
- * across 5 independent sources with identical values through 1200A;
- * physically verified against a real 2017 NFPA 70 PDF — see
- * `VERIFICATION.md` ("Physical-text pass completed 2026-09-15"): exact
- * match, no discrepancies. This table is unchanged 2017->2023, so the
- * values hold for the 2023 edition too, but the check itself was performed
- * against the 2017 physical text, not a 2023 copy.
+ * NEC Table 250.122 — minimum equipment grounding conductor size.
+ * Checked against the NEC 2026 text on 2026-12-28; see VERIFICATION.md.
+ * The 2026 edition raised aluminum at 5000 A and 6000 A from 1200 to 1250 kcmil.
  */
 
 import { OutOfTableRangeError } from '../domain/errors';
@@ -15,7 +9,7 @@ import { OutOfTableRangeError } from '../domain/errors';
 interface EgcRow {
   maxOcpdAmps: number;
   cuSize: string; // AWG or "xxx kcmil"
-  cuCmil: number; // circular mils, for 250.122(B) proportional upsizing
+  cuCmil: number; // circular mils, for 250.122(D) proportional upsizing
   alSize: string;
   alCmil: number;
 }
@@ -27,6 +21,7 @@ export const AWG_CMIL: Record<string, number> = {
   '3/0': 167800, '4/0': 211600, '250': 250000, '300': 300000, '350': 350000,
   '400': 400000, '500': 500000, '600': 600000, '700': 700000, '750': 750000,
   '800': 800000, '900': 900000, '1000': 1000000,
+  '1250': 1250000, '1500': 1500000, '1750': 1750000, '2000': 2000000,
 };
 
 export const TABLE_250_122: EgcRow[] = [
@@ -47,8 +42,8 @@ export const TABLE_250_122: EgcRow[] = [
   { maxOcpdAmps: 2500, cuSize: '350', cuCmil: 350000, alSize: '600', alCmil: 600000 },
   { maxOcpdAmps: 3000, cuSize: '400', cuCmil: 400000, alSize: '600', alCmil: 600000 },
   { maxOcpdAmps: 4000, cuSize: '500', cuCmil: 500000, alSize: '750', alCmil: 750000 },
-  { maxOcpdAmps: 5000, cuSize: '700', cuCmil: 700000, alSize: '1200', alCmil: 1200000 },
-  { maxOcpdAmps: 6000, cuSize: '800', cuCmil: 800000, alSize: '1200', alCmil: 1200000 },
+  { maxOcpdAmps: 5000, cuSize: '700', cuCmil: 700000, alSize: '1250', alCmil: 1250000 },
+  { maxOcpdAmps: 6000, cuSize: '800', cuCmil: 800000, alSize: '1250', alCmil: 1250000 },
 ];
 
 export function egcBaseSize(ocpdAmps: number, material: 'Cu' | 'Al'): { size: string; cmil: number } {
@@ -57,7 +52,7 @@ export function egcBaseSize(ocpdAmps: number, material: 'Cu' | 'Al'): { size: st
   return material === 'Cu' ? { size: row.cuSize, cmil: row.cuCmil } : { size: row.alSize, cmil: row.alCmil };
 }
 
-/** 250.122(B): if phase conductors are upsized beyond the ampacity minimum, upsize EGC proportionally. */
+/** 250.122(D): if phase conductors are upsized beyond the ampacity minimum, upsize EGC proportionally. */
 export function proportionalEgcUpsize(baseCmil: number, phaseConductorRatio: number): number {
   return baseCmil * phaseConductorRatio;
 }
